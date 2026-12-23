@@ -1,13 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { moveToFolder } from "../scripts/move-to-font-folder.ts";
+import { refreshSkeleton } from "../server/fonts.ts";
 import {
   cleanCentreLines,
   cleanFontJson,
   cleanGuides,
   type Entry,
+  fontJsonOf,
   inside,
   ownRequest,
   type Places,
@@ -199,7 +201,7 @@ describe("a font and where its work is kept", () => {
     expect(f.problems).toEqual([
       "weight Regular: the path must be inside the font's folder",
       "weight Bold: the path must be inside the font's folder",
-      "adapter: the script and the interpreter must be inside the font's folder",
+      "adapter: the script, the exporter and the interpreter must be inside the font's folder",
     ]);
 
     writeFileSync(
@@ -268,6 +270,54 @@ describe("a font and where its work is kept", () => {
     expect(() => writeGlyph(font(), places, "0041-Regular", [1])).toThrow("not a glyph file");
     expect(() => writeGlyph(font(), places, "0041-Regular", { strokes: [] })).toThrow("not a glyph file");
     expect(tree(tmp)).toEqual(["font/fonts/Sample-Regular.ttf"]);
+  });
+});
+
+describe("a font's own exporter", () => {
+  /** A repository whose exporter is run by node: it writes the folder it ran in, and what it was given, to the file it is named. */
+  const withExporter = (exporter: string) => {
+    mkdirSync(join(root, "sources"), { recursive: true });
+    mkdirSync(join(root, "moji-editor"), { recursive: true });
+    writeFileSync(join(root, "sources", "build.py"), "");
+    const program =
+      'require("node:fs").writeFileSync(process.argv[2], JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));';
+    writeFileSync(join(root, "sources", "export.cjs"), program);
+    writeFileSync(join(tmp, "outside.cjs"), program);
+    writeFileSync(
+      join(root, "moji-editor", "font.json"),
+      JSON.stringify({ adapter: { script: "sources/build.py", exporter, python: "node" } }),
+    );
+  };
+  const out = () => join(places.data, "sample.skeleton.json");
+
+  it.each([
+    ["a parent step", "../outside.cjs"],
+    ["an absolute path", "/bin/sh"],
+    ["a link that leads out", "sources/link.cjs"],
+  ])("is refused when it is outside the folder: %s", (_what, exporter) => {
+    withExporter(exporter);
+    symlinkSync(join(tmp, "outside.cjs"), join(root, "sources", "link.cjs"));
+    const f = font({ runAdapter: true });
+    expect(f.adapter).toBeNull();
+    expect(f.problems).toContain("adapter: the script, the exporter and the interpreter must be inside the font's folder");
+    expect(refreshSkeleton(f, places, true)).toBe("");
+    expect(existsSync(out())).toBe(false);
+  });
+
+  it("is not run unless the list allows the font's script", () => {
+    withExporter("sources/export.cjs");
+    for (const more of [{}, { runAdapter: true, readOnly: true }])
+      expect(refreshSkeleton(font(more), places, true)).toBe("not run: the font list does not allow this font's script");
+    expect(existsSync(out())).toBe(false);
+  });
+
+  it("is run from the font's folder, with the file to write as its one argument", () => {
+    withExporter("sources/export.cjs");
+    const f = font({ runAdapter: true });
+    expect(refreshSkeleton(f, places)).toBe("read again");
+    const got = JSON.parse(readFileSync(out(), "utf8"));
+    expect(got).toEqual({ cwd: realpathSync(root), args: [out()] });
+    expect(fontJsonOf(f).adapter).toMatchObject({ script: "sources/build.py", exporter: "sources/export.cjs" });
   });
 });
 

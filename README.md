@@ -43,7 +43,7 @@ Needs Node 24 or later. No font is built into the editor: on the first run the p
 
 ## Where a font's work is kept
 
-In the font's own repository, in one folder named `moji-editor`, as plain JSON that can be committed and read in a diff. Whoever opens the repository in this editor sees the same guides, versions and confirmed glyphs.
+In the font's own repository, in one folder named `moji-editor`, as plain JSON that can be committed and read in a diff. Whoever opens the repository in this editor sees the same guides, versions and confirmed glyphs. This is so for every font, and the editor does not ask.
 
 ```
 <your font's repository>/
@@ -89,7 +89,7 @@ Only `font.json` is needed, and the editor writes one for you on the first save.
 - `preview`, `references`, `ghostInk`: the preview text, the characters in the ghost box, and where a ghost drawn behind sits (`left`, `centre` or `right`). The page writes these three as they change.
 - `licence`: one line, shown in the page.
 - `centreLines`: where the centre lines file is, if not `moji-editor/centre-lines.json`.
-- `adapter`: `{ "script", "python", "env" }`, a script of the font that gives its centre lines. See "Scripts are not run" below.
+- `adapter`: `{ "script", "exporter", "python", "env" }`: the font's script, and the font's own program that writes its centre lines. See "Scripts are not run" below.
 - `theme`: colours by name (`#rrggbb`), kept for the sheets the editor will make.
 
 `guides.json`:
@@ -106,7 +106,7 @@ Only `font.json` is needed, and the editor writes one for you on the first save.
 
 `axis` `y` is a level guide at that height and `x` an upright one; `glyph` is `null` for every glyph, or the code point of the one glyph it belongs to.
 
-`centre-lines.json` is what lets a font drawn from stroked centre lines open as centre lines on a machine that does not run the font's script: `{ "source", "capHeight", "weights": { "<weight>": { "glyphs": { "uni0026": { "char", "sides", "advance", "builtAdvance", "strokes": [{ "d", "weight", "gain", "width", "trim", "m" }], "derived" } }, "cmap": { "0026": "uni0026" } } } }`, with paths in the editor's space. `node server/export.ts --to-folder <font id>` writes it from the font's script (Asanova's, both weights, is about 433 KB).
+`centre-lines.json` is what lets a font drawn from stroked centre lines open as centre lines on a machine that does not run the font's script: `{ "source", "capHeight", "weights": { "<weight>": { "glyphs": { "uni0026": { "char", "sides", "advance", "builtAdvance", "strokes": [{ "d", "weight", "gain", "width", "trim", "m" }], "derived" } }, "cmap": { "0026": "uni0026" } } } }`, with paths in the editor's space. `node server/export.ts --to-folder <font id>` writes it from what the font's script gave (Asanova's, both weights, is about 433 KB).
 
 Each file names its `format`. Sizes are capped: `font.json` and `guides.json` 256 KB each, a glyph file 4 MB, `centre-lines.json` 32 MB, 500 guides, 20 weights.
 
@@ -141,7 +141,7 @@ The list is a file on your computer, outside every repository, that the page wri
 ### Scripts are not run, and only this page can write
 
 - **A font's folder is data.** Every field read from it is checked for type, size and range, and what does not fit is ignored and named in the page. Nothing in a repository is run because its JSON says so.
-- **A font's script runs only when your own list says so.** `adapter` names a script that gives centre lines. It is run only for an entry of your list that has `"runAdapter": true` and is not read-only; the page then says "run by this editor". Without that the script is never run: the editor reads `centre-lines.json` if the folder has one, and otherwise opens the font as outlines and says that the script was not run. With it, the script is read when the server starts and again whenever the font is opened and the script is newer than what the editor holds (kept in `data/`, never in the font); `pnpm export` reads it again by hand. The one script the editor knows how to read today is Asanova's `sources/build.py` (`scripts/export_asanova.py`).
+- **A font's script runs only when your own list says so.** `adapter` names the font's script and, in `exporter`, the font's own program that reads it. The program is run from the font's folder as `<interpreter> <exporter> <out.json>` and writes a centre lines file (the format above); `python` names the interpreter (`python3` if left out) and `env` sets variables for it. The script, the exporter and an interpreter given as a path must be inside the font's folder. It is run only for an entry of your list that has `"runAdapter": true` and is not read-only; the page then says "run by this editor". Without that nothing is run: the editor reads `centre-lines.json` if the folder has one, and otherwise opens the font as outlines and says that the script was not run. With it, the program is run when the server starts and again whenever the font is opened and the script or the exporter is newer than what the editor holds (kept in `data/`, never in the font); `pnpm export` runs it again by hand. A font that names only `script` is read by the one reader this editor still carries, `scripts/export_asanova.py` (for Asanova's `sources/build.py`), until that font has its own exporter.
 - **A font copied from a git address is only read.** Only `https://` addresses are taken: ssh, `git@`, http, `file://`, a folder's path, an address with a name or password in it, and anything git could take for an option are refused before git is started. Git is run once, to copy the newest state (`--depth 1`, one branch, no tags), with this computer's git settings left out and hooks, templates, submodules, the large-file filter, links, password prompts and every protocol but https turned off. The copy is stopped and removed when it passes 300 MB or 120 seconds, when git fails (the page gives git's reason), or when no font is found in it. Nothing in the copy is ever run: a script its `font.json` names is not run, whatever your list says, and the editor never writes to the copy.
 - **The server listens on 127.0.0.1 only**, answers only requests addressed to `localhost` or `127.0.0.1` on its own port, and refuses any request that changes something unless it comes from its own page (the `Origin` and `Sec-Fetch-Site` headers), so another site open in the browser cannot save, delete, change settings, add a font or start a copy.
 - **Names from the page never become paths unchecked.** A glyph file's name must be `<hex>-<weight>`, and a font is found by its id in your list. A folder typed into "Add font" is only read (names and font headers) until you add it, and adding it writes one line in your list and nothing in the folder.

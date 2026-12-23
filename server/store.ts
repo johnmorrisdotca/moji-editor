@@ -45,7 +45,7 @@ export type FontJson = {
   view?: FontView;
   licence?: string;
   centreLines?: string;
-  adapter?: { script: string; python?: string; env?: Record<string, string> };
+  adapter?: { script: string; exporter?: string; python?: string; env?: Record<string, string> };
   theme?: Record<string, string>;
 };
 /**
@@ -73,7 +73,7 @@ export type Font = {
   licence: string;
   theme: Record<string, string>;
   centreLines: string | null;
-  adapter: { script: string; python: string; env: Record<string, string>; allowed: boolean } | null;
+  adapter: { script: string; exporter: string | null; python: string; env: Record<string, string>; allowed: boolean } | null;
   problems: string[];
 };
 export type Store = { kind: "folder" | "legacy" | "overlay"; dir: string; glyphs: string };
@@ -157,9 +157,15 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
     const a = raw.adapter;
     const env =
       isRecord(a) && isRecord(a.env) ? Object.entries(a.env).filter(([k, v]) => /^[A-Z_][A-Z0-9_]{0,60}$/.test(k) && text(v, 1024)) : [];
-    if (isRecord(a) && text(a.script, 1024) && (a.python === undefined || text(a.python, 1024)))
+    if (
+      isRecord(a) &&
+      text(a.script, 1024) &&
+      (a.python === undefined || text(a.python, 1024)) &&
+      (a.exporter === undefined || text(a.exporter, 1024))
+    )
       font.adapter = {
         script: a.script,
+        ...(a.exporter ? { exporter: a.exporter as string } : {}),
         ...(a.python ? { python: a.python as string } : {}),
         ...(env.length ? { env: Object.fromEntries(env.slice(0, 20)) as Record<string, string> } : {}),
       };
@@ -458,8 +464,10 @@ export function resolveFont(entry: Entry, places: Places): Font {
     const script = inside(root, source.adapter.script);
     const named = source.adapter.python ?? "python3";
     const python = named.includes("/") ? inside(root, named, false) : /^[A-Za-z0-9._-]+$/.test(named) ? named : null;
-    if (script && python) adapter = { script, python, env: source.adapter.env ?? {}, allowed: !readOnly && entry.runAdapter === true };
-    else problems.push("adapter: the script and the interpreter must be inside the font's folder");
+    const exporter = source.adapter.exporter === undefined ? null : inside(root, source.adapter.exporter);
+    if (script && python && (exporter || source.adapter.exporter === undefined))
+      adapter = { script, exporter, python, env: source.adapter.env ?? {}, allowed: !readOnly && entry.runAdapter === true };
+    else problems.push("adapter: the script, the exporter and the interpreter must be inside the font's folder");
   }
   return {
     id: entry.id,
@@ -603,6 +611,7 @@ export function fontJsonOf(font: Font): FontJson {
       ? {
           adapter: {
             script: rel(font.adapter.script),
+            ...(font.adapter.exporter ? { exporter: rel(font.adapter.exporter) } : {}),
             python: font.adapter.python.includes(sep) ? rel(font.adapter.python) : font.adapter.python,
             ...(Object.keys(font.adapter.env).length ? { env: font.adapter.env } : {}),
           },

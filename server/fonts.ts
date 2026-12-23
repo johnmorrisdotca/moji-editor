@@ -76,22 +76,33 @@ function load(f: Font, weight: string): Loaded | null {
 const adapterOut = (f: Font, places: Places) => join(places.data, `${f.id}.skeleton.json`);
 
 /**
- * Run a font's adapter when its script is newer than the centre lines we hold. Only for a font whose entry in the
+ * Read a font's centre lines again when its script is newer than the ones we hold. Only for a font whose entry in the
  * local list allows it; a script named by a font's folder is never run on the folder's say-so.
+ *
+ * The font's own program does it: `adapter.exporter`, run from the font's folder as `<interpreter> <exporter> <out.json>`,
+ * writes the centre lines file this editor reads (and checks, as it checks every file). A font that names only
+ * `adapter.script` is read by the one reader this editor still carries, scripts/export_asanova.py, kept until that
+ * font's repository has its own exporter.
  */
 export function refreshSkeleton(f: Font, places: Places, force = false): string {
   const a = f.adapter;
   if (!a) return "";
   if (!a.allowed) return "not run: the font list does not allow this font's script";
   const out = adapterOut(f, places);
-  const exporter = join(ROOT, "scripts", "export_asanova.py");
-  if (!existsSync(a.script)) return `script not found: ${tilde(a.script)}`;
-  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(a.script).mtimeMs, statSync(exporter).mtimeMs);
+  const program = a.exporter ?? join(ROOT, "scripts", "export_asanova.py");
+  const missing = [a.script, program].find((p) => !existsSync(p));
+  if (missing) return `script not found: ${tilde(missing)}`;
+  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(a.script).mtimeMs, statSync(program).mtimeMs);
   if (fresh && !force) return "up to date";
   mkdirSync(dirname(out), { recursive: true });
-  const run = spawnSync(a.python, [exporter, a.script, out], { env: { ...process.env, ...a.env }, encoding: "utf8", timeout: 120000 });
+  const run = spawnSync(a.python, a.exporter ? [a.exporter, out] : [program, a.script, out], {
+    ...(a.exporter ? { cwd: f.root } : {}),
+    env: { ...process.env, ...a.env },
+    encoding: "utf8",
+    timeout: 120000,
+  });
   if (run.status !== 0) return `export failed: ${(run.stderr || run.error?.message || "").trim().split("\n").pop()}`;
-  return run.stdout.trim().replaceAll("\n", "; ");
+  return run.stdout.trim().replaceAll("\n", "; ") || "read again";
 }
 
 const held = new Map<string, { stamp: string; lines: ReturnType<typeof readCentreLines> }>();
