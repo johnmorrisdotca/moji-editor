@@ -1137,6 +1137,120 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   expect(errors).toEqual([]);
 });
 
+test("rulers along the top and the left follow the view, the pointer, the selection and the font's guides", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const box = (await page.locator("#canvas").boundingBox()) as { x: number; y: number; width: number; height: number };
+  const marks = (cls: string) =>
+    page.locator(`#canvas text.${cls}`).evaluateAll((all) =>
+      all.map((t) => {
+        const r = t.getBoundingClientRect();
+        return { value: Number(t.textContent), x: r.left, y: r.bottom };
+      }),
+    );
+  const check = async (want?: number) => {
+    const u = await page.evaluate(() => {
+      const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
+      return svg.viewBox.baseVal.width / svg.getBoundingClientRect().width;
+    });
+    const step = [1, 5, 10, 50, 100, 500, 1000].find((s) => s / u >= 44) as number;
+    if (want) expect(step).toBe(want);
+    const [top, left] = [await marks("rt"), await marks("rl")];
+    expect(top.length).toBeGreaterThan(3);
+    expect(left.length).toBeGreaterThan(3);
+    for (const [list, axis] of [
+      [top, "x"],
+      [left, "y"],
+    ] as const) {
+      list.forEach((m, i) => {
+        expect(Math.abs(m.value % step)).toBe(0);
+        if (i) expect(m.value - (list[i - 1]?.value as number)).toBe(step);
+      });
+      for (const m of list) {
+        const at = await client(page, axis === "x" ? m.value : 0, axis === "y" ? m.value : 0);
+        expect(Math.abs(m[axis] - at[axis]), `${axis} ${m.value}`).toBeLessThan(6);
+        expect(axis === "x" ? m.y : m.x).toBeLessThan((axis === "x" ? box.y : box.x) + 31);
+      }
+      const gaps = list.slice(1).map((m, i) => Math.abs(m[axis] - (list[i]?.[axis] as number)));
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(43.5);
+      expect(Math.max(...gaps)).toBeLessThan(221);
+    }
+    return step;
+  };
+  await check(100);
+  const before = await marks("rt");
+  await page.keyboard.press("=");
+  await page.keyboard.press("=");
+  await check(50);
+  expect((await marks("rt")).map((m) => m.value)).not.toEqual(before.map((m) => m.value));
+  for (let i = 0; i < 9; i++) await page.keyboard.press("=");
+  expect(await check()).toBeLessThanOrEqual(10);
+  await page.keyboard.press("0");
+  await check(100);
+  await page.keyboard.down("Space");
+  await page.mouse.move(box.x + 600, box.y + 500);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 533, box.y + 441);
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  await check(100);
+
+  const over = await client(page, 300, 400);
+  await page.mouse.move(over.x, over.y);
+  const marker = (id: string, k: string) => page.locator(`#canvas #${id}`).evaluate((e, a) => Number(e.getAttribute(a)), k);
+  await expect(page.locator("#canvas #ruler-px")).toHaveAttribute("visibility", "visible");
+  expect(await marker("ruler-px", "x1")).toBeCloseTo(300, 0);
+  expect(await marker("ruler-py", "y1")).toBeCloseTo(400, 0);
+  const px = (await page.locator("#canvas #ruler-px").boundingBox()) as { x: number; y: number; height: number };
+  expect(Math.abs(px.x - over.x)).toBeLessThan(1.5);
+  expect(Math.abs(px.y - box.y)).toBeLessThan(1.5);
+  expect(Math.abs(px.height - 18)).toBeLessThan(2.5);
+  await page.mouse.move(box.x + 300, box.y + 9);
+  await expect(page.locator("#canvas .hover")).toHaveCount(0);
+  await page.mouse.move(box.x - 40, box.y + 300);
+  await expect(page.locator("#canvas #ruler-px")).toHaveAttribute("visibility", "hidden");
+
+  await expect(page.locator("#canvas .rsel")).toHaveCount(0);
+  await clickOn(page, 202, 278);
+  await page.keyboard.down("Shift");
+  await clickOn(page, 707, 653);
+  await page.keyboard.up("Shift");
+  const bands = await page
+    .locator("#canvas .rsel")
+    .evaluateAll((all) => all.map((r) => ["x", "y", "width", "height"].map((k) => Number(r.getAttribute(k)))));
+  expect(bands).toHaveLength(2);
+  const u = (bands[0]?.[3] as number) / 18;
+  expect(bands[0]?.[0]).toBeCloseTo(202 - u, 3);
+  expect(bands[0]?.[2]).toBeCloseTo(505 + 2 * u, 3);
+  expect(bands[1]?.[1]).toBeCloseTo(278 - u, 3);
+  expect(bands[1]?.[3]).toBeCloseTo(375 + 2 * u, 3);
+  await page.keyboard.press("ArrowRight");
+  expect(await page.locator("#canvas .rsel").first().getAttribute("x")).toBe(`${203 - u}`);
+
+  const guides = await page.locator("#canvas line.guide").evaluateAll((all) => all.map((l) => Number(l.getAttribute("y1"))));
+  expect(await page.locator("#canvas line.rg").evaluateAll((all) => all.map((l) => Number(l.getAttribute("y1"))))).toEqual(guides);
+  expect(await page.locator("#canvas text.rg").allTextContents()).toEqual(["0", "68", "350", "625", "700"]);
+  await shot(page, "31-rulers.png");
+
+  const title = (await page.locator("#glyph-title").boundingBox()) as { x: number; y: number };
+  expect(title.y).toBeGreaterThanOrEqual(box.y + 18);
+  expect(title.x).toBeGreaterThanOrEqual(box.x + 30);
+  await page.getByText("More options").click();
+  await expect(page.locator("#view-rulers")).toHaveClass(/on/);
+  await page.locator("#view-rulers").click();
+  await expect(page.locator("#canvas .rulers")).toHaveCount(0);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(box);
+  expect(await page.locator("#glyph-title").boundingBox()).toEqual(title);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await expect(page.locator("#canvas .rulers")).toHaveCount(0);
+  await page.getByText("More options").click();
+  await page.locator("#view-rulers").click();
+  await expect(page.locator("#canvas .rulers")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test("a ghost drawn behind sits by a stated rule, the same whichever glyph of the set is being edited", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

@@ -706,3 +706,15 @@ export function inkShift(live: Box | null, other: Box | null, align: InkAlign): 
 export function inkAt(box: Box, align: InkAlign): number {
   return align === "left" ? box.x0 : align === "right" ? box.x1 : (box.x0 + box.x1) / 2;
 }
+
+/**
+ * The marks of a ruler along a stretch of the canvas. Labelled marks fall on 1, 5, 10, 50, 100 … units, the smallest
+ * of those that keeps them 44 px apart, with four lighter marks between each pair.
+ */
+export function rulerTicks(from: number, to: number, unitsPerPx: number): { step: number; labels: number[]; small: number[] } {
+  const step = [1, 5, 10, 50, 100, 500, 1000, 5000].find((s) => s / unitsPerPx >= 44) ?? 10000;
+  const labels: number[] = [];
+  const small: number[] = [];
+  for (let i = Math.ceil((from * 5) / step); (i * step) / 5 <= to; i++) (i % 5 === 0 ? labels : small).push(Math.round(i * step * 2) / 10);
+  return { step, labels, small };
+}

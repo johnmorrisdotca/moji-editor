@@ -229,7 +229,7 @@ main {
 #glyph-title,
 #readout {
   position: absolute;
-  left: 10px;
+  left: 40px;
   padding: 2px 6px;
   background: rgb(248 245 235 / 0.85);
   border-radius: 4px;
@@ -237,7 +237,7 @@ main {
 }
 #status {
   position: absolute;
-  top: 8px;
+  top: 26px;
   right: 10px;
   max-width: calc(100% - 300px);
   padding: 2px 6px;
@@ -253,13 +253,13 @@ main {
   display: none;
 }
 #glyph-title {
-  top: 8px;
+  top: 26px;
   font-weight: 600;
 }
 #strip {
   position: absolute;
-  top: 36px;
-  left: 10px;
+  top: 54px;
+  left: 40px;
   height: 26px;
   display: flex;
   gap: 14px;
@@ -507,6 +507,39 @@ dialog {
 #canvas .guide {
   stroke: #2f8f6b;
   stroke-dasharray: 5 4;
+}
+#canvas .ruler {
+  fill: #ece8da;
+  stroke: none;
+}
+#canvas .rtick {
+  stroke: #8d928f;
+  fill: none;
+}
+#canvas text.rt,
+#canvas text.rl {
+  fill: #4c5558;
+}
+#canvas .rsel {
+  fill: rgb(37 99 235 / 0.28);
+  stroke: none;
+}
+#canvas line.rg {
+  stroke: #2f8f6b;
+  stroke-width: 1.5;
+}
+#canvas text.rg {
+  fill: #1f7a57;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #ece8da;
+}
+#canvas .rp {
+  stroke: #d63919;
+  stroke-width: 1.5;
+}
+#canvas .rulers {
+  pointer-events: none;
 }
 #canvas .metric {
   stroke: #8a5cc2;

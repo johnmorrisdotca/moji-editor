@@ -62,6 +62,8 @@ type Fit = { sy: number; ty: number };
  */
 let fits: Record<string, Fit> = {};
 let rawView = false;
+let showRulers = localStorage.getItem("moji-rulers") !== "off";
+const RULER = { top: 18, left: 30 };
 /** Where every point of the fitted weight on the canvas was after the last finished edit, in the script's own heights. */
 let known: Set<string> | null = null;
 /** Set by an edit that snaps (a drag, a whole nudge, Align): the points it moved are saved on whole numbers. */
@@ -296,6 +298,67 @@ function strokesMarkup(d: M.Doc): string {
 
 const unit = () => view.w / Math.max(1, svg.clientWidth);
 
+const overRuler = (e: { clientX: number; clientY: number }) => {
+  const r = svg.getBoundingClientRect();
+  return showRulers && (e.clientY - r.top < RULER.top || e.clientX - r.left < RULER.left);
+};
+
+/**
+ * The two rulers, in the canvas's own units and drawn from the view every time: marks and numbers, the selection's
+ * extent, and the font's guide heights. The pointer's marks are put in place by placeMarkers.
+ */
+function rulersMarkup(u: number, x0: number, y0: number, x1: number, y1: number): string {
+  const [h, w] = [RULER.top * u, RULER.left * u];
+  const fs = 9 * u;
+  let out = `<g class="rulers"><rect class="ruler" x="${x0}" y="${y0}" width="${x1 - x0}" height="${h}"/><rect class="ruler" x="${x0}" y="${y0}" width="${w}" height="${y1 - y0}"/>`;
+  let marks = "";
+  const across = G.rulerTicks(x0 + w, x1, u);
+  const down = G.rulerTicks(y0 + h, y1, u);
+  for (const x of across.small) marks += `M${x} ${y0 + h * 0.65}V${y0 + h}`;
+  for (const x of across.labels) {
+    marks += `M${x} ${y0}V${y0 + h}`;
+    out += `<text class="rt" x="${x + 3 * u}" y="${y0 + 10 * u}" font-size="${fs}">${fmt(x)}</text>`;
+  }
+  for (const y of down.small) marks += `M${x0 + w * 0.75} ${y}H${x0 + w}`;
+  for (const y of down.labels) {
+    marks += `M${x0} ${y}H${x0 + w}`;
+    out += `<text class="rl" x="${x0 + 2 * u}" y="${y - 2 * u}" font-size="${fs}">${fmt(y)}</text>`;
+  }
+  out += `<path class="rtick" d="${marks}"/>`;
+  const nodes = sel.nodes.map((r) => contourAt(r)?.nodes[r.n]).filter((n): n is G.Node => Boolean(n));
+  if (nodes.length) {
+    const [xs, ys] = [nodes.map((n) => n.x), nodes.map((n) => n.y)];
+    const [ax, bx, ay, by] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    out += `<rect class="rsel" x="${ax - u}" y="${y0}" width="${bx - ax + 2 * u}" height="${h}"/>`;
+    out += `<rect class="rsel" x="${x0}" y="${ay - u}" width="${w}" height="${by - ay + 2 * u}"/>`;
+  }
+  let last = Number.NEGATIVE_INFINITY;
+  for (const y of font.guides.map(guideY).sort((a, b) => a - b)) {
+    if (y < y0 + h || y > y1) continue;
+    out += `<line class="rg" x1="${x0}" x2="${x0 + w}" y1="${y}" y2="${y}"/>`;
+    if (y - last >= 10 * u)
+      out += `<text class="rg" x="${x0 + 2 * u}" y="${y - 2 * u}" font-size="${fs}" stroke-width="${3 * u}">${fmt(y)}</text>`;
+    if (y - last >= 10 * u) last = y;
+  }
+  out += `<rect class="ruler" x="${x0}" y="${y0}" width="${w}" height="${h}"/>`;
+  out += `<line class="rp" id="ruler-px" y1="${y0}" y2="${y0 + h}" visibility="hidden"/><line class="rp" id="ruler-py" x1="${x0}" x2="${x0 + w}" visibility="hidden"/>`;
+  return `${out}</g>`;
+}
+
+/** The pointer's place on each ruler, from where the pointer is now; nothing when it is not over the canvas. */
+function placeMarkers() {
+  const [mx, my] = [document.getElementById("ruler-px"), document.getElementById("ruler-py")];
+  if (!mx || !my) return;
+  const p = pointer && svg.matches(":hover") ? toDesign(pointer) : null;
+  mx.setAttribute("visibility", p ? "visible" : "hidden");
+  my.setAttribute("visibility", p ? "visible" : "hidden");
+  if (!p) return;
+  mx.setAttribute("x1", `${p.x}`);
+  mx.setAttribute("x2", `${p.x}`);
+  my.setAttribute("y1", `${p.y}`);
+  my.setAttribute("y2", `${p.y}`);
+}
+
 function segPath(a: G.Node, b: G.Node): string {
   if (G.isLine(a, b)) return `M${a.x} ${a.y}L${b.x} ${b.y}`;
   const c1 = a.out ?? a;
@@ -324,7 +387,7 @@ function handleShown(r: Ref): boolean {
  * over the canvas. Worked out again for every drawing of the canvas and never kept, so it cannot show what was there before.
  */
 function findHover(): Hover | null {
-  if (!pointer || drag || spaceDown || !docs[weight] || !svg.matches(":hover")) return null;
+  if (!pointer || drag || spaceDown || !docs[weight] || !svg.matches(":hover") || overRuler(pointer)) return null;
   const own = Number.parseInt(key, 16);
   const shapes = [
     ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, moved: 0, char: String.fromCodePoint(own), width: s.width })),
@@ -547,14 +610,14 @@ function renderCanvas() {
   font.guides.forEach((g, i) => {
     const y = guideY(g);
     out += `<line class="guide" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
-    out += `<text x="${x0 + (8 + (i % 2) * 120) * u}" y="${y - 3 * u}" font-size="${fs}">${esc(g.label)}${y === g.y ? "" : ` · as built ${fmt(y)}`}</text>`;
+    out += `<text x="${x0 + (38 + (i % 2) * 120) * u}" y="${y - 3 * u}" font-size="${fs}">${esc(g.label)}${y === g.y ? "" : ` · as built ${fmt(y)}`}</text>`;
   });
   const metrics = M.docMetrics(d);
   const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
   const right = left + metrics.advance;
   out += `<line class="metric" x1="${left}" x2="${left}" y1="${y0}" y2="${y1}"/><line class="metric" x1="${right}" x2="${right}" y1="${y0}" y2="${y1}"/>`;
-  out += `<text class="m" x="${left + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">left edge</text>`;
-  out += `<text class="m" x="${right + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
+  out += `<text class="m" x="${left + 4 * u}" y="${y0 + 96 * u}" font-size="${fs}">left edge</text>`;
+  out += `<text class="m" x="${right + 4 * u}" y="${y0 + 96 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
 
   otherPlaced = null;
   let cursor = right;
@@ -573,9 +636,9 @@ function renderCanvas() {
     if (otherMode === "beside") {
       const end = cursor + om.advance;
       out += `<line class="metric" x1="${end}" x2="${end}" y1="${y0}" y2="${y1}"/>`;
-      out += `<text class="ow" x="${cursor + 4 * u}" y="${y0 + 110 * u}" font-size="${fs}">${esc(ow)} · advance ${om.advance}</text>`;
+      out += `<text class="ow" x="${cursor + 4 * u}" y="${y0 + 128 * u}" font-size="${fs}">${esc(ow)} · advance ${om.advance}</text>`;
       cursor = end;
-    } else out += `<text class="ow" x="${left + 4 * u}" y="${y0 + 110 * u}" font-size="${fs}">${esc(ow)} over ${esc(weight)}</text>`;
+    } else out += `<text class="ow" x="${left + 4 * u}" y="${y0 + 128 * u}" font-size="${fs}">${esc(ow)} over ${esc(weight)}</text>`;
   }
   ghostPlaced = [];
   for (const { key: k, char: ch } of workingSet()) {
@@ -591,7 +654,7 @@ function renderCanvas() {
     for (const s of seen.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
     if (ghostMode === "beside" && gm.box)
-      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 94 * u}" font-size="${fs}">${esc(ch)}</text>`;
+      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 112 * u}" font-size="${fs}">${esc(ch)}</text>`;
   }
 
   if (showBuilt && d.mode === "skeleton") {
@@ -669,8 +732,10 @@ function renderCanvas() {
     const m = drag;
     out += `<rect class="marquee" x="${Math.min(m.start.x, m.end.x)}" y="${Math.min(m.start.y, m.end.y)}" width="${Math.abs(m.end.x - m.start.x)}" height="${Math.abs(m.end.y - m.start.y)}"/>`;
   }
+  if (showRulers) out += rulersMarkup(u, x0, y0, x1, y1);
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.innerHTML = out;
+  placeMarkers();
   renderMeasure(hover);
 }
 
@@ -906,6 +971,7 @@ function renderChrome() {
   $("view-built").hidden = font.mode !== "skeleton";
   $("raw-view").hidden = font.mode !== "skeleton" || !font.weights.some(isBold);
   $("raw-view").classList.toggle("on", rawView);
+  $("view-rulers").classList.toggle("on", showRulers);
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
@@ -1688,7 +1754,7 @@ function readout(p: G.Pt, extra = "") {
 }
 
 svg.addEventListener("pointerdown", (e) => {
-  if (e.button === 2 || !docs[weight]) return;
+  if (e.button === 2 || !docs[weight] || (overRuler(e) && e.button === 0 && !spaceDown)) return;
   inkAtDown = M.docBounds(doc());
   (document.activeElement as HTMLElement | null)?.blur();
   svg.setPointerCapture(e.pointerId);
@@ -1765,6 +1831,7 @@ svg.addEventListener("pointermove", (e) => {
   if (!docs[weight]) return;
   const p = toDesign(e);
   pointer = { clientX: e.clientX, clientY: e.clientY };
+  placeMarkers();
   if (!drag) {
     if (!hoverFrame)
       hoverFrame = requestAnimationFrame(() => {
@@ -1866,6 +1933,7 @@ svg.addEventListener("pointerup", () => {
 
 function pointerGone() {
   pointer = null;
+  placeMarkers();
   if (hoverId) renderCanvas();
 }
 svg.addEventListener("pointerleave", pointerGone);
@@ -2177,6 +2245,12 @@ function action(a: string) {
         .join("\n"),
       "all paths, one per line",
     );
+  if (a === "rulers") {
+    showRulers = !showRulers;
+    localStorage.setItem("moji-rulers", showRulers ? "on" : "off");
+    renderCanvas();
+    return renderChrome();
+  }
   if (a === "raw-view") {
     rawView = !rawView;
     settle();

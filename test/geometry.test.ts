@@ -27,6 +27,7 @@ import {
   reverseContour,
   rotateTo,
   roundContours,
+  rulerTicks,
   sameAngles,
   segmentCount,
   segmentToCurve,
@@ -691,5 +692,28 @@ describe("a glyph drawn behind another", () => {
   it("stays where it is drawn when either glyph has no ink", () => {
     expect(inkShift(null, narrow, "left")).toBe(0);
     expect(inkShift(wide, null, "right")).toBe(0);
+  });
+});
+
+describe("ruler marks", () => {
+  it("labels 1, 5, 10, 50, 100 … units, whichever keeps the numbers 44 px apart, with four marks between", () => {
+    expect(rulerTicks(0, 100, 1 / 50).step).toBe(1);
+    expect(rulerTicks(0, 100, 1 / 44).step).toBe(1);
+    expect(rulerTicks(0, 100, 1 / 43).step).toBe(5);
+    expect(rulerTicks(0, 100, 1).step).toBe(50);
+    expect(rulerTicks(0, 100, 1.5).step).toBe(100);
+    expect(rulerTicks(0, 100, 30).step).toBe(5000);
+    const near = rulerTicks(-120, 260, 1.4);
+    expect(near.labels).toEqual([-100, 0, 100, 200]);
+    expect(near.small).toEqual([-120, -80, -60, -40, -20, 20, 40, 60, 80, 120, 140, 160, 180, 220, 240, 260]);
+    const close = rulerTicks(9.5, 11.3, 1 / 60);
+    expect(close.labels).toEqual([10, 11]);
+    expect(close.small).toEqual([9.6, 9.8, 10.2, 10.4, 10.6, 10.8, 11.2]);
+  });
+
+  it("puts nothing outside the stretch asked for", () => {
+    const { labels, small } = rulerTicks(301, 349, 0.7);
+    expect(labels).toEqual([]);
+    expect(small).toEqual([310, 320, 330, 340]);
   });
 });
