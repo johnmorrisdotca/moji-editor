@@ -682,3 +682,21 @@ describe("moving a font's work into its repository", () => {
     expect(bytes(tmp)).toEqual(before);
   });
 });
+
+describe("locked references in a font's view", () => {
+  it("keeps good ones and refuses a list with anything else in it", () => {
+    const good = { "0038": [900, -40] };
+    expect(cleanFontJson({ view: { locks: good } }).font.view).toEqual({ locks: good });
+    for (const locks of [
+      { "../x": [0, 0] },
+      { "0038": [0] },
+      { "0038": ["1", 2] },
+      { "0038": [1e9, 0] },
+      Object.fromEntries(Array.from({ length: 41 }, (_, i) => [(0x4e00 + i).toString(16).toUpperCase(), [0, 0]])),
+    ]) {
+      const { font, problems } = cleanFontJson({ view: { locks } });
+      expect(font.view?.locks).toBeUndefined();
+      expect(problems.join()).toContain("view");
+    }
+  });
+});

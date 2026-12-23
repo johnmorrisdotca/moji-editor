@@ -27,6 +27,8 @@ export type FontGuide = { y: number; label: string; line?: boolean };
 export type FontView = {
   ghosts?: "behind" | "beside";
   other?: "" | "over" | "beside";
+  /** Reference glyphs locked on the canvas: the key of each, and where its origin is pinned. */
+  locks?: Record<string, [number, number]>;
   rulers?: boolean;
   shape?: boolean;
   built?: boolean;
@@ -154,6 +156,10 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
     if (v.other === "" || v.other === "over" || v.other === "beside") view.other = v.other;
     for (const k of ["rulers", "shape", "built", "guides", "raw", "extremes", "centres"] as const)
       if (Object.hasOwn(v, k) && typeof v[k] === "boolean") view[k] = v[k] as boolean;
+    const locks = isRecord(v.locks) ? Object.entries(v.locks) : [];
+    const pinned = (at: unknown) => Array.isArray(at) && at.length === 2 && at.every((x) => typeof x === "number" && Math.abs(x) <= 1e5);
+    if (locks.length && locks.length <= 40 && locks.every(([k, at]) => /^[0-9A-F]{4,6}$/.test(k) && pinned(at)))
+      view.locks = Object.fromEntries(locks) as Record<string, [number, number]>;
     if (!isRecord(raw.view) || Object.keys(view).length !== Object.keys(v).length) bad("some of view");
     font.view = view;
   }

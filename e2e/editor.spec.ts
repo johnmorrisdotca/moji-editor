@@ -2981,3 +2981,82 @@ test("compare two drawings of a glyph side by side and over each other, with wha
   await expect(page.locator("#glyph-title")).toContainText("U+0038");
   expect(errors).toEqual([]);
 });
+
+test("lock a ghost as a reference: it cannot be opened or selected, is dragged anywhere, snaps points and can be put back", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const locksKept = () => JSON.parse(readFileSync(join(KEPT, "..", "font.json"), "utf8")).view?.locks;
+  await openAmpersand(page);
+  await page.locator("#ghosts").fill("8");
+  await tab(page, "Ghosts");
+  const ghost = page.locator("#canvas g.ghost");
+  const where = async () => ((await ghost.getAttribute("transform")) as string).match(/-?[\d.]+/g)?.map(Number) as number[];
+  const usual = await where();
+  await page.getByRole("button", { name: "Lock 8" }).click();
+  await expect(page.locator("#canvas g.ghost.locked")).toHaveCount(1);
+  await expect(page.locator("#canvas text.gh")).toHaveText("8 · locked");
+  await expect(page.locator("#locks")).toContainText("In its usual place");
+
+  /** A point of the reference, in design units. */
+  const pointOfGhost = () =>
+    page
+      .locator("#canvas g.ghost .cl")
+      .first()
+      .evaluate((e) => {
+        const at = (e as SVGPathElement).getPointAtLength(0);
+        const moved = (e.parentElement as unknown as SVGGElement).transform.baseVal.consolidate()?.matrix as DOMMatrix;
+        return [at.x + moved.e, at.y + moved.f] as [number, number];
+      });
+  const [x, y] = await pointOfGhost();
+  await dragOn(page, [x, y], [x + 60, y - 40]);
+  const moved = await where();
+  expect(moved[0]).toBeCloseTo((usual[0] as number) + 60, -1);
+  expect(moved[1]).toBeCloseTo(-40, -1);
+  await expect(page.locator("#locks")).toContainText(/Offset x 6\d|Offset x 5\d/);
+  await expect.poll(() => Object.keys(locksKept() ?? {})).toEqual(["0038"]);
+
+  const [gx, gy] = await pointOfGhost();
+  await clickOn(page, gx, gy, 2);
+  await expect(page.locator("#status")).toContainText("8 is locked");
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await page.locator("#set button", { hasText: "8" }).click();
+  await page.keyboard.press("]");
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await clickOn(page, gx, gy);
+  await tab(page, "Selection");
+  await expect(page.locator("#ref")).toContainText("from 8");
+
+  // The end of the ampersand's line lands exactly on the reference's point when it is dropped close by.
+  await dragOn(page, [707, 653], [gx + 3, gy + 2]);
+  await expect(page.locator("#status")).toContainText("Saved");
+  const draft = JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8"));
+  const ends = draft.strokes.flatMap((s: { d: string }) => s.d.match(/-?[\d.]+ -?[\d.]+/g) ?? []);
+  const near = ends
+    .map((p: string) => p.split(" ").map(Number))
+    .map(([a, b]: number[]) => Math.hypot((a as number) - gx, (b as number) - gy));
+  expect(Math.min(...near)).toBeLessThan(1);
+  expect(await where()).toEqual(moved);
+
+  await page.reload();
+  await expect(page.locator("#canvas g.ghost.locked")).toHaveCount(1);
+  expect(await where()).toEqual(moved);
+  await tab(page, "Ghosts");
+  await shot(page, "44-locked-reference.png");
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+  }
+  await page.getByRole("button", { name: "Put it back" }).click();
+  await expect(page.locator("#locks")).toContainText("In its usual place");
+  await page.getByRole("button", { name: "Unlock 8" }).click();
+  await expect(page.locator("#canvas g.ghost.locked")).toHaveCount(0);
+  await expect.poll(() => locksKept()).toBeUndefined();
+  await page.locator("#set button", { hasText: "8" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0038");
+  expect(errors).toEqual([]);
+});

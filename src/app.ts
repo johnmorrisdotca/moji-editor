@@ -36,6 +36,7 @@ type FontDetail = {
   view: {
     ghosts?: "behind" | "beside";
     other?: "" | "over" | "beside";
+    locks?: Record<string, [number, number]>;
     rulers?: boolean;
     shape?: boolean;
     built?: boolean;
@@ -82,6 +83,7 @@ type Drag =
   | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean; exact?: boolean }
   | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
   | { kind: "guide"; id: string }
+  | { kind: "ref"; key: string; start: G.Pt; at: [number, number]; moved: boolean; click: Extract<Target, { type: "ghost" }> }
   | { kind: "pen"; ref: Ref; cx: number; cy: number; exact?: boolean };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -146,7 +148,9 @@ const histories = new Map<string, { undo: string[]; redo: string[] }>();
 let ghostMode: "behind" | "beside" = "beside";
 let ghostAlign: G.InkAlign = "left";
 let inkAtDown: G.Box | null = null;
-let ghostPlaced: { char: string; key: string; dx: number; doc: M.Doc }[] = [];
+let ghostPlaced: { char: string; key: string; dx: number; dy: number; usual: number; doc: M.Doc }[] = [];
+/** The ghosts locked as references: each stays where it is pinned, whatever is edited, opened or switched. */
+let locks: Record<string, [number, number]> = {};
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
 let handView = false;
 let showFill = true;
@@ -157,7 +161,7 @@ let pen: { s: number; c: number } | null = null;
 let undoStack: string[] = [];
 let redoStack: string[] = [];
 let drag: Drag | null = null;
-type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number; moved: number; point?: boolean };
+type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number; dy: number; moved: number; point?: boolean };
 let pointer: { clientX: number; clientY: number } | null = null;
 let hoverId = "";
 let hoverFrame = 0;
@@ -445,6 +449,7 @@ function sendSettings() {
     view: {
       ghosts: ghostMode,
       other: otherMode,
+      ...(Object.keys(locks).length ? { locks } : {}),
       rulers: showRulers,
       shape: showFill,
       built: showBuilt,
@@ -611,8 +616,8 @@ function findHover(): Hover | null {
       g.doc.strokes.map((s) => ({
         contours: s.contours,
         dx: g.dx,
-        dy: 0,
-        moved: ghostMode === "behind" ? g.dx : 0,
+        dy: g.dy,
+        moved: ghostMode === "behind" || locks[g.key] ? g.dx : 0,
         char: g.char,
         width: s.width,
       })),
@@ -631,15 +636,15 @@ function findHover(): Hover | null {
   if (dot) {
     const shape = shapes[dot.shape] as (typeof shapes)[number];
     const n = shape.contours[dot.contour]?.nodes[dot.node] as G.Node;
-    const id = `${at}/${shape.char}/${shape.dx}/${dot.shape}/${dot.contour}/point${dot.node}`;
-    return { id, char: shape.char, width: 0, a: n, b: n, dx: shape.dx, moved: shape.moved, point: true };
+    const id = `${at}/${shape.char}/${shape.dx},${shape.dy}/${dot.shape}/${dot.contour}/point${dot.node}`;
+    return { id, char: shape.char, width: 0, a: n, b: n, dx: shape.dx, dy: shape.dy, moved: shape.moved, point: true };
   }
   const found = G.nearestSegment(shapes, toDesign(pointer), 6 * unit());
   if (!found) return null;
   const shape = shapes[found.shape] as (typeof shapes)[number];
   const [a, b] = G.segmentNodes(shape.contours[found.hit.contour] as G.Contour, found.hit.segment);
-  const id = `${at}/${shape.char}/${shape.dx}/${found.shape}/${found.hit.contour}/${found.hit.segment}`;
-  return { id, char: shape.char, width: shape.width, a, b, dx: shape.dx, moved: shape.moved };
+  const id = `${at}/${shape.char}/${shape.dx},${shape.dy}/${found.shape}/${found.hit.contour}/${found.hit.segment}`;
+  return { id, char: shape.char, width: shape.width, a, b, dx: shape.dx, dy: shape.dy, moved: shape.moved };
 }
 
 /**
@@ -649,7 +654,7 @@ function findHover(): Hover | null {
 function referenceMark(): [G.Pt, G.Pt] | null {
   if (!reference) return null;
   const f = reference.from;
-  const shape = f.key === key ? { doc: doc(), dx: 0 } : ghostPlaced.find((g) => g.key === f.key);
+  const shape = f.key === key ? { doc: doc(), dx: 0, dy: 0 } : ghostPlaced.find((g) => g.key === f.key);
   const c = shape?.doc.strokes[f.s]?.contours[f.c];
   if (!shape || !c || f.i >= G.segmentCount(c)) return null;
   const [a, b] = G.segmentNodes(c, f.i);
@@ -666,8 +671,8 @@ function referenceMark(): [G.Pt, G.Pt] | null {
   }
   if (Math.abs(G.angleBetween(reference.angle, G.lineAngle(...ends))) > 0.005) return null;
   return [
-    { x: ends[0].x + shape.dx, y: ends[0].y },
-    { x: ends[1].x + shape.dx, y: ends[1].y },
+    { x: ends[0].x + shape.dx, y: ends[0].y + shape.dy },
+    { x: ends[1].x + shape.dx, y: ends[1].y + shape.dy },
   ];
 }
 
@@ -708,10 +713,31 @@ function workingSet(): { key: string; char: string }[] {
 
 function stepSet(by: 1 | -1) {
   const set = workingSet();
-  const i = set.findIndex((m) => m.key === key);
-  const next = set[i < 0 ? (by > 0 ? 0 : set.length - 1) : (i + by + set.length) % set.length];
+  const free = set.filter((m) => m.key === key || !locks[m.key]);
+  const j = free.findIndex((m) => m.key === key);
+  const next = free[j < 0 ? (by > 0 ? 0 : free.length - 1) : (j + by + free.length) % free.length];
   if (next && next.key !== key) openGlyph(next.key, true);
 }
+
+/** The row of each ghost in the Ghosts tab: lock it where it is, how far that is from its usual place, and putting it back. */
+function renderLocks() {
+  const rows = ghostPlaced.map((g) => {
+    const at = locks[g.key];
+    const off = at ? [at[0] - g.usual, at[1]] : null;
+    const moved = off?.some((v) => Math.abs(v) >= 0.5);
+    const name = esc(g.char);
+    let row = `<div class="fields"><button type="button" data-a="lock:${g.key}" class="${at ? "on" : ""}" aria-pressed="${Boolean(at)}" title="${at ? "Unlock it: it goes back to its usual place and can be opened again" : "Lock it as a reference: it cannot be opened by accident, and can be dragged anywhere"}">${at ? "Unlock" : "Lock"} ${name}</button>`;
+    if (off) {
+      row += `<span class="note">${moved ? `Offset x ${fmt(off[0] as number, 0)}, y ${fmt(off[1] as number, 0)}` : "In its usual place"}</span>`;
+      row += `<button type="button" data-a="back:${g.key}" ${moved ? "" : "disabled"}>Put it back</button>`;
+    }
+    return `${row}</div>`;
+  });
+  $("locks").innerHTML =
+    rows.join("") || '<div class="note">Put a character in the ghost box above the canvas to lock it as a reference.</div>';
+}
+
+const lockedSay = (char: string) => `${char} is locked: it cannot be edited. Drag it to move it; a click takes its angle.`;
 
 const shiftedNote = (dx: number) => (Math.abs(dx) < 0.005 ? "" : ` · shown shifted by ${fmt(dx, 2)}`);
 
@@ -779,7 +805,7 @@ function renderMeasure(hover: Hover | null) {
   if (!hover) return put("m-hov", ["–"]);
   if (hover.point) {
     const one = sel.nodes.length === 1 && !sel.handle ? contourAt(sel.nodes[0] as Ref)?.nodes[(sel.nodes[0] as Ref).n] : null;
-    const g = one && one !== hover.a ? G.gap(one, { x: hover.a.x + hover.dx, y: hover.a.y }) : null;
+    const g = one && one !== hover.a ? G.gap(one, { x: hover.a.x + hover.dx, y: hover.a.y + hover.dy }) : null;
     return put("m-hov", [
       `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}${shiftedNote(hover.moved)}`,
       g ? `${fmt(g.distance, 2)} from selected · angle ${fmt(g.angle, 2)}°` : "",
@@ -1030,15 +1056,19 @@ function renderCanvas() {
     const gd = k !== key ? effectiveDoc(weight, k) : null;
     if (!gd) continue;
     const gm = M.docMetrics(gd);
-    const dx = ghostMode === "behind" ? G.inkShift(ink, gm.box, ghostAlign) : cursor + gm.shift;
+    const usual = ghostMode === "behind" ? G.inkShift(ink, gm.box, ghostAlign) : cursor + gm.shift;
+    const pinned = locks[k];
+    const [dx, dy] = pinned ?? [usual, 0];
     if (ghostMode === "beside") cursor += gm.advance;
     const fit = rawView ? null : fitFor(weight, k);
     const seen = fit ? M.fitDoc(gd, fit.sy, fit.ty) : gd;
-    ghostPlaced.push({ char: ch, key: k, dx, doc: seen });
-    out += `<g class="ghost" transform="translate(${dx} 0)">${fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(gd)}</g>` : strokesMarkup(gd)}`;
+    ghostPlaced.push({ char: ch, key: k, dx, dy, usual, doc: seen });
+    out += `<g class="ghost${pinned ? " locked" : ""}" transform="translate(${dx} ${dy})">${fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(gd)}</g>` : strokesMarkup(gd)}`;
     for (const s of seen.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
-    if (ghostMode === "beside" && gm.box)
+    if (pinned && gm.box)
+      out += `<text class="gh" text-anchor="middle" x="${dx + (gm.box.x0 + gm.box.x1) / 2}" y="${dy + gm.box.y1 + 20 * u}" font-size="${fs}">${esc(ch)} · locked</text>`;
+    else if (ghostMode === "beside" && gm.box)
       out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 112 * u}" font-size="${fs}">${esc(ch)}</text>`;
   }
 
@@ -1085,10 +1115,10 @@ function renderCanvas() {
   }
   const hover = findHover();
   hoverId = hover?.id ?? "";
-  if (hover?.point) out += `<circle class="hover" cx="${hover.a.x + hover.dx}" cy="${hover.a.y}" r="${7 * u}"/>`;
+  if (hover?.point) out += `<circle class="hover" cx="${hover.a.x + hover.dx}" cy="${hover.a.y + hover.dy}" r="${7 * u}"/>`;
   else if (hover) {
     const mid = G.pointOnSegment(hover.a, hover.b, 0.5);
-    out += `<g transform="translate(${hover.dx} 0)"><path class="hover" d="${segPath(hover.a, hover.b)}"/>`;
+    out += `<g transform="translate(${hover.dx} ${hover.dy})"><path class="hover" d="${segPath(hover.a, hover.b)}"/>`;
     out += `<text class="hv" x="${mid.x + 10 * u}" y="${mid.y + 16 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(hover.a, hover.b))}°</text></g>`;
   }
   const r = 4 * u;
@@ -1312,6 +1342,7 @@ function renderInspector() {
     info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
   $("glyph-info").innerHTML = info + centresHtml();
+  renderLocks();
   $("versions").innerHTML = (versus ? "" : versionsHtml()) + compareHtml();
   $("sel").innerHTML = selectionHtml();
 
@@ -1421,7 +1452,7 @@ function renderChrome() {
   $("set").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   $("set").innerHTML =
     set.length > 1
-      ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="Edit ${esc(m.char)}; the others stay as ghosts">${esc(m.char)}</button>`).join("")}<kbd>]</kbd>`
+      ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="${locks[m.key] && m.key !== key ? `${esc(m.char)} is a locked reference: unlock it in the Ghosts tab to edit it` : `Edit ${esc(m.char)}; the others stay as ghosts`}">${esc(m.char)}${locks[m.key] && m.key !== key ? "<small> locked</small>" : ""}</button>`).join("")}<kbd>]</kbd>`
       : "";
   const chip = $("set").querySelector(".on")?.getBoundingClientRect();
   const strip = $("set").getBoundingClientRect();
@@ -2145,6 +2176,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   }
   ghostMode = font.view.ghosts ?? "beside";
   otherMode = font.view.other ?? "";
+  locks = structuredClone(font.view.locks ?? {});
   showRulers = font.view.rulers ?? true;
   showFill = font.view.shape ?? true;
   showBuilt = font.mode === "skeleton" && (font.view.built ?? false);
@@ -2255,7 +2287,7 @@ function hitTest(p: G.Pt): Target | null {
   if (best) return best;
   for (const g of ghostPlaced)
     for (const [si, s] of g.doc.strokes.entries()) {
-      const hit = G.nearestOnContours(s.contours, { x: p.x - g.dx, y: p.y });
+      const hit = G.nearestOnContours(s.contours, { x: p.x - g.dx, y: p.y - g.dy });
       if (!hit || hit.dist >= bestDist) continue;
       bestDist = hit.dist;
       const [a, b] = G.segmentNodes(s.contours[hit.contour] as G.Contour, hit.segment);
@@ -2275,8 +2307,26 @@ function hitTest(p: G.Pt): Target | null {
   return best;
 }
 
+/** A point of a locked reference wins; otherwise the guides, the font's heights and the reference's level and upright lines. */
 function snapPt(p: G.Pt, off: boolean): G.Pt {
-  return snap && !off ? G.snapToGuides(p, snapGuides(), 5 * unit(), true) : p;
+  if (!snap || off) return p;
+  const near = 5 * unit();
+  const lines: G.Guide[] = [];
+  let best: G.Pt | null = null;
+  for (const g of ghostPlaced.filter((x) => locks[x.key]))
+    for (const c of g.doc.strokes.flatMap((s) => s.contours)) {
+      for (const n of c.nodes) {
+        const q = { x: n.x + g.dx, y: n.y + g.dy };
+        if (G.dist(q, p) < (best ? G.dist(best, p) : near)) best = q;
+      }
+      for (let i = 0; i < G.segmentCount(c); i++) {
+        const [a, b] = G.segmentNodes(c, i);
+        if (!G.isLine(a, b)) continue;
+        if (Math.abs(a.y - b.y) < 0.005) lines.push({ axis: "y", at: a.y + g.dy });
+        if (Math.abs(a.x - b.x) < 0.005) lines.push({ axis: "x", at: a.x + g.dx });
+      }
+    }
+  return best ?? G.snapToGuides(p, [...snapGuides(), ...lines], near, true);
 }
 
 function newStroke(): M.Stroke {
@@ -2416,6 +2466,10 @@ svg.addEventListener("pointerdown", (e) => {
     renderGuides();
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
+  } else if (hit.type === "ghost" && locks[hit.from.key]) {
+    setStatus(lockedSay(String.fromCodePoint(Number.parseInt(hit.from.key, 16))));
+    const at = [...(locks[hit.from.key] as [number, number])] as [number, number];
+    drag = { kind: "ref", key: hit.from.key, start: p, at, moved: false, click: hit };
   } else if (hit.type === "ghost" && twice) {
     reference = lastDown.reference ?? null;
     openGlyph(hit.from.key, true);
@@ -2501,6 +2555,20 @@ svg.addEventListener("pointermove", (e) => {
     g.at = snap && !e.altKey ? Math.round(p[g.axis]) : Math.round(p[g.axis] * 100) / 100;
     readout(p, `   guide ${guideName(g)}`);
     renderCanvas();
+  } else if (drag.kind === "ref") {
+    let dx = p.x - drag.start.x;
+    let dy = p.y - drag.start.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 3 * unit()) return;
+    if (e.shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    const round = (v: number) => (e.altKey ? Math.round(v * 100) / 100 : Math.round(v));
+    locks[drag.key] = [round(drag.at[0] + dx), round(drag.at[1] + dy)];
+    drag.moved = true;
+    readout(p, `   reference moved ${fmt(dx, 0)}, ${fmt(dy, 0)}`);
+    renderCanvas();
+    renderLocks();
   } else if (drag.kind === "nodes") {
     let dx = p.x - drag.start.x;
     let dy = p.y - drag.start.y;
@@ -2559,7 +2627,10 @@ svg.addEventListener("pointerup", (e) => {
     if (back) return removeGuide(g);
     return guidesChanged();
   }
-  if (dr.kind === "marquee") {
+  if (dr.kind === "ref") {
+    if (dr.moved) saveSettings();
+    else reference = { label: dr.click.label, angle: dr.click.angle, from: dr.click.from };
+  } else if (dr.kind === "marquee") {
     const x0 = Math.min(dr.start.x, dr.end.x);
     const x1 = Math.max(dr.start.x, dr.end.x);
     const y0 = Math.min(dr.start.y, dr.end.y);
@@ -2886,6 +2957,19 @@ function action(a: string) {
   }
   if (a === "cmp-go") return startVersus();
   if (versus && name !== "ghost-align" && a !== "rulers") return setStatus("Leave the comparison to edit.");
+  if (a.startsWith("lock:") || a.startsWith("back:")) {
+    const k = a.slice(5);
+    const g = ghostPlaced.find((x) => x.key === k);
+    if (!g) return;
+    if (a.startsWith("lock:") && locks[k]) delete locks[k];
+    else locks[k] = [Math.round(g.usual * 100) / 100, 0];
+    // The file keeps forty; the oldest lock gives way.
+    for (const old of Object.keys(locks).slice(0, -40)) delete locks[old];
+    saveSettings();
+    renderCanvas();
+    renderInspector();
+    return renderChrome();
+  }
   if (a === "ghost-behind" || a === "ghost-beside") {
     ghostMode = a === "ghost-behind" ? "behind" : "beside";
     saveSettings();
@@ -3201,7 +3285,10 @@ $("ghosts").addEventListener("input", () => {
 });
 $("set").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
-  if (b && b.dataset.step !== key) openGlyph(b.dataset.step as string, true);
+  const k = b?.dataset.step;
+  if (!k || k === key) return;
+  if (locks[k]) return setStatus(lockedSay(String.fromCodePoint(Number.parseInt(k, 16))));
+  openGlyph(k, true);
 });
 $("tool-select").addEventListener("click", () => setTool("select"));
 $("tool-pen").addEventListener("click", () => setTool("pen"));

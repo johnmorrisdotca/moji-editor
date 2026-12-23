@@ -834,6 +834,12 @@ dialog {
   fill: #9aa5ad;
   fill-opacity: 0.38;
 }
+#canvas .locked .ink {
+  stroke: #8a6fb0;
+}
+#canvas .locked .ink.filled {
+  fill: #8a6fb0;
+}
 #canvas .built {
   stroke: #e08a00;
   stroke-width: 1.5;
@@ -845,6 +851,9 @@ dialog {
 #canvas .ghost .cl {
   stroke: #6f7c86;
   stroke-width: 1;
+}
+#canvas .locked .cl {
+  stroke: #5b3f86;
 }
 #canvas .cl.dim {
   stroke: #7fa6d6;
