@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "If you use Moji Editor in your work, please cite it as below."
+title: "Moji Editor: a glyph editor for fonts drawn from code"
+type: software
+authors:
+  - family-names: Morris
+    given-names: John
+license: MIT
+repository-code: "https://github.com/johnmorrisdotca/moji-editor"
+url: "https://github.com/johnmorrisdotca/moji-editor#readme"
+version: 0.1.0
+keywords:
+  - moji-editor
+  - font
+  - font-editor
+  - glyph
+  - glyph-editor
+  - typeface
+  - type-design
+  - centre-line
+  - centerline
+  - stroke-font
+  - bezier
+  - svg-path
+  - vector-editor
+  - truetype
+  - opentype
+  - ttf
+  - otf
+  - kana
+  - japanese
+  - japanese-font
+  - local-first
+  - typescript
+  - nodejs
+  - フォント
+  - 書体
+  - 文字
+  - エディター
+  - フォント制作
+  - かな
+  - 中心線
