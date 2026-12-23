@@ -77,26 +77,24 @@ const adapterOut = (f: Font, places: Places) => join(places.data, `${f.id}.skele
 
 /**
  * Read a font's centre lines again when its script is newer than the ones we hold. Only for a font whose entry in the
- * local list allows it; a script named by a font's folder is never run on the folder's say-so.
+ * local list allows it; a program named by a font's folder is never run on the folder's say-so.
  *
  * The font's own program does it: `adapter.exporter`, run from the font's folder as `<interpreter> <exporter> <out.json>`,
- * writes the centre lines file this editor reads (and checks, as it checks every file). A font that names only
- * `adapter.script` is read by the one reader this editor still carries, scripts/export_asanova.py, kept until that
- * font's repository has its own exporter.
+ * writes the centre lines file this editor reads (and checks, as it checks every file).
  */
 export function refreshSkeleton(f: Font, places: Places, force = false): string {
   const a = f.adapter;
   if (!a) return "";
+  if (!a.exporter) return "not run: the font needs an exporter";
   if (!a.allowed) return "not run: the font list does not allow this font's script";
   const out = adapterOut(f, places);
-  const program = a.exporter ?? join(ROOT, "scripts", "export_asanova.py");
-  const missing = [a.script, program].find((p) => !existsSync(p));
+  const missing = [a.script, a.exporter].find((p) => !existsSync(p));
   if (missing) return `script not found: ${tilde(missing)}`;
-  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(a.script).mtimeMs, statSync(program).mtimeMs);
+  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(a.script).mtimeMs, statSync(a.exporter).mtimeMs);
   if (fresh && !force) return "up to date";
   mkdirSync(dirname(out), { recursive: true });
-  const run = spawnSync(a.python, a.exporter ? [a.exporter, out] : [program, a.script, out], {
-    ...(a.exporter ? { cwd: f.root } : {}),
+  const run = spawnSync(a.python, [a.exporter, out], {
+    cwd: f.root,
     env: { ...process.env, ...a.env },
     encoding: "utf8",
     timeout: 120000,
@@ -124,7 +122,7 @@ function linesAt(path: string) {
  */
 function centreLines(f: Font, places: Places) {
   const out = adapterOut(f, places);
-  if (f.adapter?.allowed && existsSync(out)) {
+  if (f.adapter?.allowed && f.adapter.exporter && existsSync(out)) {
     const lines = linesAt(out);
     if (lines) return { lines, from: `the script ${relative(f.root, f.adapter.script)}, run by this editor` };
   }
@@ -144,7 +142,7 @@ export function storeNote(f: Font, places: Places) {
  */
 export function centreLinesInto(f: Font, places: Places, dir: string): string | null {
   const out = adapterOut(f, places);
-  if (!f.adapter?.allowed || !existsSync(out)) return null;
+  if (!f.adapter?.allowed || !f.adapter.exporter || !existsSync(out)) return null;
   const lines = JSON.parse(readFileSync(out, "utf8"));
   lines.source = relative(f.root, f.adapter.script).split(sep).join("/");
   const file = join(dir, "centre-lines.json");
@@ -186,6 +184,7 @@ export function fontDetail(f: Font, places: Places) {
     ghostInk: f.ghostInk,
     view: f.view,
     compare: f.compare,
+    bold: f.bold,
     licence: f.licence,
     git: f.git,
     store: storeNote(f, places),

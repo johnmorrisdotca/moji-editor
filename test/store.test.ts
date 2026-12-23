@@ -209,7 +209,7 @@ describe("a font and where its work is kept", () => {
       JSON.stringify({
         weights: { Regular: "../../etc/hosts", Bold: "/etc/hosts", Light: "fonts/Sample-Regular.ttf" },
         centreLines: "../secrets.json",
-        adapter: { script: "sources/build.py", python: "python3; rm -rf ~" },
+        adapter: { script: "sources/build.py", exporter: "sources/export.py", python: "python3; rm -rf ~" },
         runAdapter: true,
       }),
     );
@@ -337,6 +337,51 @@ describe("a font's own exporter", () => {
     const got = JSON.parse(readFileSync(out(), "utf8"));
     expect(got).toEqual({ cwd: realpathSync(root), args: [out()] });
     expect(fontJsonOf(f).adapter).toMatchObject({ script: "sources/build.py", exporter: "sources/export.cjs" });
+  });
+});
+
+describe("a font that names a script and no exporter", () => {
+  it("says plainly that it needs one, and runs nothing", () => {
+    mkdirSync(join(root, "sources"), { recursive: true });
+    mkdirSync(join(root, "moji-editor"), { recursive: true });
+    writeFileSync(join(root, "sources", "build.py"), "raise SystemExit(1)");
+    writeFileSync(join(root, "moji-editor", "font.json"), JSON.stringify({ adapter: { script: "sources/build.py", python: "node" } }));
+    const f = font({ runAdapter: true });
+    expect(f.problems).toEqual([
+      "adapter: this font needs an exporter (adapter.exporter), a program of its own that writes its centre lines",
+    ]);
+    expect(refreshSkeleton(f, places, true)).toBe("not run: the font needs an exporter");
+    expect(existsSync(join(places.data, "sample.skeleton.json"))).toBe(false);
+  });
+});
+
+describe("how the font's Bold is built", () => {
+  it("is kept when it is numbers in range, heaviest first, and what is not is said", () => {
+    const bold = {
+      fitTallerThan: 350,
+      gains: [
+        [0, 1.17],
+        [138, 1.3],
+      ],
+    };
+    expect(cleanFontJson({ bold })).toEqual({
+      font: {
+        bold: {
+          fitTallerThan: 350,
+          gains: [
+            [138, 1.3],
+            [0, 1.17],
+          ],
+        },
+      },
+      problems: [],
+    });
+    const hostile = { fitTallerThan: "350", gains: [[0, 1000], ["0", 1], [1, 1.2], null], run: "rm" };
+    expect(cleanFontJson({ bold: hostile })).toEqual({
+      font: { bold: { gains: [[1, 1.2]] } },
+      problems: ["font.json: some of bold was ignored"],
+    });
+    expect(cleanFontJson({ bold: 7 }).font.bold).toEqual({});
   });
 });
 

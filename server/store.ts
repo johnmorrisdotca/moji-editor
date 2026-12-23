@@ -54,11 +54,14 @@ export type FontJson = {
   ghostInk?: InkAlign;
   view?: FontView;
   compare?: FontCompare;
+  bold?: BoldRule;
   licence?: string;
   centreLines?: string;
   adapter?: { script: string; exporter?: string; python?: string; env?: Record<string, string> };
   theme?: Record<string, string>;
 };
+/** How the font's build makes its Bold, so the editor shows and copies it the same way. */
+export type BoldRule = { fitTallerThan?: number; gains?: [number, number][] };
 /**
  * One line of the local list of fonts. `font` stands in for a font.json the font's repository does not have yet.
  * `git` is the address a font was cloned from: such a font is only ever read, whatever else its line says.
@@ -82,6 +85,7 @@ export type Font = {
   ghostInk: InkAlign;
   view: FontView;
   compare: FontCompare;
+  bold: BoldRule;
   licence: string;
   theme: Record<string, string>;
   centreLines: string | null;
@@ -95,6 +99,8 @@ export const expandHome = (p: string) => (p === "~" ? homedir() : p.startsWith("
 export const tilde = (p: string) => (p === homedir() || p.startsWith(homedir() + sep) ? `~${p.slice(homedir().length)}` : p);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e6;
+const pair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(num);
 
 /**
  * A path named inside a font's repository, made absolute. Null unless it is relative, has no ".." and no odd characters,
@@ -150,6 +156,17 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
       if (Object.hasOwn(v, k) && typeof v[k] === "boolean") view[k] = v[k] as boolean;
     if (!isRecord(raw.view) || Object.keys(view).length !== Object.keys(v).length) bad("some of view");
     font.view = view;
+  }
+  if (raw.bold !== undefined) {
+    const b = isRecord(raw.bold) ? raw.bold : {};
+    const bold: BoldRule = {};
+    if (typeof b.fitTallerThan === "number" && b.fitTallerThan > 0 && b.fitTallerThan < 1e5) bold.fitTallerThan = b.fitTallerThan;
+    const list = Array.isArray(b.gains) ? b.gains.slice(0, 10) : [];
+    const gains = list.filter((g): g is [number, number] => pair(g) && g[0] >= 0 && g[1] >= 0.5 && g[1] <= 3);
+    if (gains.length) bold.gains = gains.sort((x, y) => y[0] - x[0]);
+    const dropped = !isRecord(raw.bold) || Object.keys(bold).length !== Object.keys(b).length;
+    if (dropped || (bold.gains && bold.gains.length !== (b.gains as unknown[]).length)) bad("some of bold");
+    font.bold = bold;
   }
   if (raw.compare !== undefined) {
     const c = isRecord(raw.compare) ? raw.compare : {};
@@ -489,6 +506,8 @@ export function resolveFont(entry: Entry, places: Places): Font {
     const named = source.adapter.python ?? "python3";
     const python = named.includes("/") ? inside(root, named, false) : /^[A-Za-z0-9._-]+$/.test(named) ? named : null;
     const exporter = source.adapter.exporter === undefined ? null : inside(root, source.adapter.exporter);
+    if (source.adapter.exporter === undefined)
+      problems.push("adapter: this font needs an exporter (adapter.exporter), a program of its own that writes its centre lines");
     if (script && python && (exporter || source.adapter.exporter === undefined))
       adapter = { script, exporter, python, env: source.adapter.env ?? {}, allowed: !readOnly && entry.runAdapter === true };
     else problems.push("adapter: the script, the exporter and the interpreter must be inside the font's folder");
@@ -507,6 +526,7 @@ export function resolveFont(entry: Entry, places: Places): Font {
     ghostInk: source.ghostInk ?? "left",
     view: source.view ?? {},
     compare: source.compare ?? {},
+    bold: source.bold ?? {},
     licence: source.licence ?? "",
     theme: source.theme ?? {},
     centreLines: lines && existsSync(lines) && statSync(lines).size <= CAPS.centreLines ? lines : null,
@@ -632,6 +652,7 @@ export function fontJsonOf(font: Font): FontJson {
     ...(font.ghostInk !== "left" ? { ghostInk: font.ghostInk } : {}),
     ...(Object.keys(font.view).length ? { view: font.view } : {}),
     ...(Object.keys(font.compare).length ? { compare: font.compare } : {}),
+    ...(Object.keys(font.bold).length ? { bold: font.bold } : {}),
     ...(font.licence ? { licence: font.licence } : {}),
     ...(font.adapter
       ? {
@@ -681,9 +702,6 @@ export function ownRequest(
   const site = headers["sec-fetch-site"];
   return site === undefined || site === "same-origin" || site === "none";
 }
-
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e6;
-const pair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(num);
 
 /**
  * Centre lines as the editor reads them, from a file that may come from anywhere: only the fields the editor uses,

@@ -108,6 +108,15 @@ const LINES: Drawn[] = [
 ];
 
 const name = (cp: number) => (cp === 0x20 ? "space" : `uni${cp.toString(16).toUpperCase().padStart(4, "0")}`);
+/** How the made-up lines fonts' Bold is built, as their font.json says it. */
+export const BOLD = {
+  fitTallerThan: 350,
+  gains: [
+    [138, 1.3],
+    [104, 1.235],
+    [0, 1.17],
+  ] as [number, number][],
+};
 const whole = (v: number) => Math.round(v * 100) / 100;
 
 function glyphOf(g: Drawn, bold: boolean): GlyphData {
@@ -117,7 +126,7 @@ function glyphOf(g: Drawn, bold: boolean): GlyphData {
     advance: g.advance ?? null,
     builtAdvance: 0,
     strokes: g.lines.map((l) => {
-      const gain = bold ? boldGain(l.weight) : null;
+      const gain = bold ? boldGain(l.weight, BOLD) : null;
       return {
         d: (bold && l.bold) || l.d,
         weight: l.weight,
@@ -140,7 +149,7 @@ function centreLines() {
     for (const g of LINES) {
       const data = glyphOf(g, w === "Bold");
       const doc = docFromGlyph(data);
-      const fit = w === "Bold" ? boldFit(docFromGlyph(glyphOf(g, false)), doc) : null;
+      const fit = w === "Bold" ? boldFit(docFromGlyph(glyphOf(g, false)), doc, BOLD) : null;
       const m = docMetrics(doc);
       glyphs[name(g.cps[0] as number)] = {
         ...data,
@@ -257,6 +266,7 @@ const fontJson = (family: string) => ({
   name: family,
   weights: Object.fromEntries(["Regular", "Bold"].map((w) => [w, `fonts/${family.replace(" ", "")}-${w}.otf`])),
   guides: GUIDES,
+  bold: BOLD,
   preview: "A&8 HAM & EGG",
   references: "8PR",
   licence: "MIT, made for this editor's tests",

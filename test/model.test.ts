@@ -37,6 +37,14 @@ import {
   unfitDoc,
 } from "../src/model.ts";
 
+const BOLD = {
+  fitTallerThan: 350,
+  gains: [
+    [138, 1.3],
+    [104, 1.235],
+    [0, 1.17],
+  ] as [number, number][],
+};
 const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
 const glyph = (d: string, width: number, extra: Partial<GlyphData> = {}): GlyphData => ({
   char: "&",
@@ -48,7 +56,7 @@ const glyph = (d: string, width: number, extra: Partial<GlyphData> = {}): GlyphD
   ...extra,
 });
 const meta = {
-  font: "asanova",
+  font: "sample",
   weight: "Regular",
   codepoint: "0026",
   char: "&",
@@ -75,18 +83,19 @@ describe("glyph documents", () => {
   });
 
   it("squeezes a tall Bold glyph to Regular's height, as the build does", () => {
-    const fit = boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130)));
+    const fit = boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130)), BOLD);
+    expect(boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130)), {})).toBeNull();
     expect(fit?.sy).toBeCloseTo(0.9658, 3);
     expect(fit?.ty).toBeCloseTo(11.95, 0);
-    expect(boldFit(docFromGlyph(glyph("M0 350 H364", 150)), docFromGlyph(glyph("M0 350 H364", 195)))).toBeNull();
-    expect(boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130, { advance: 800 })))).toBeNull();
+    expect(boldFit(docFromGlyph(glyph("M0 350 H364", 150)), docFromGlyph(glyph("M0 350 H364", 195)), BOLD)).toBeNull();
+    expect(boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130, { advance: 800 })), BOLD)).toBeNull();
   });
 
   it("moves a glyph through the height fit and back without changing a digit", () => {
     const regular = docFromGlyph(glyph(AMP, 105));
     const bold = docFromGlyph(glyph(AMP, 130, { strokes: [{ d: AMP, weight: 105, gain: 1.235, width: 130, trim: [-50, 723], m: null }] }));
     setLocked([bold.strokes[0]?.contours[0]?.nodes[1] as Node], true);
-    const fit = boldFit(regular, bold) as { sy: number; ty: number };
+    const fit = boldFit(regular, bold, BOLD) as { sy: number; ty: number };
     const built = fitDoc(bold, fit.sy, fit.ty);
     const top = built.strokes[0]?.contours[0]?.nodes[0] as Node;
     expect(top.y).toBeCloseTo(653 * fit.sy + fit.ty, 9);
@@ -104,8 +113,9 @@ describe("glyph documents", () => {
     expect(b.y1 * fit.sy + fit.ty).toBeCloseTo(r.y1, 6);
   });
 
-  it("knows Asanova's Bold gains", () => {
-    expect([150, 138, 137, 104, 103].map(boldGain)).toEqual([1.3, 1.3, 1.235, 1.235, 1.17]);
+  it("takes the Bold gains from the font's own rule, and none where it states none", () => {
+    expect([150, 138, 137, 104, 103].map((w) => boldGain(w, BOLD))).toEqual([1.3, 1.3, 1.235, 1.235, 1.17]);
+    expect(boldGain(150, {})).toBe(1);
   });
 
   it("writes an edit file and reads it back", () => {
@@ -117,7 +127,7 @@ describe("glyph documents", () => {
     const file = docToEdit(doc, original, meta, "2026-12-23T00:00:00.000Z");
     expect(file).toMatchObject({
       format: "moji-editor/1",
-      font: "asanova",
+      font: "sample",
       weight: "Regular",
       codepoint: "0026",
       mode: "skeleton",
@@ -191,7 +201,7 @@ describe("locked points in a document", () => {
     const r = docFromGlyph(glyph(AMP, 105));
     const b = docFromGlyph(glyph(AMP, 130));
     setLocked([r.strokes[0]?.contours[0]?.nodes[1] as Node], true);
-    copyLines(r, b, true);
+    copyLines(r, b, true, BOLD);
     expect(lockedIndexes(b.strokes[0]?.contours ?? [])).toEqual([[0, 1]]);
     expect(sameLines(r, docFromGlyph(glyph(AMP, 130)))).toBe(true);
   });
@@ -211,7 +221,7 @@ describe("linked weights", () => {
     const b = docFromGlyph(glyph(AMP, 130));
     r.strokes[0] = { ...r.strokes[0], contours: parsePath("M0 0 H100"), trim: [0, 700] } as (typeof r.strokes)[0];
     r.sides = [40, 30];
-    copyLines(r, b, true);
+    copyLines(r, b, true, BOLD);
     expect(serialisePath(b.strokes[0]?.contours ?? [])).toBe("M0 0 H100");
     expect(b.strokes[0]).toMatchObject({ width: 130, weight: 105, gain: 1.235, trim: [0, 700] });
     expect(b.sides).toEqual([40, 30]);
@@ -224,13 +234,13 @@ describe("linked weights", () => {
     const r = docFromGlyph(glyph(AMP, 105));
     const b = docFromGlyph(glyph(AMP, 130));
     r.strokes.push({ contours: parsePath("M0 0 V700"), weight: 150, gain: null, width: 150, trim: null, m: null });
-    copyLines(r, b, true);
+    copyLines(r, b, true, BOLD);
     expect(b.strokes[1]).toMatchObject({ width: 195, weight: 150, gain: 1.3 });
     b.strokes.push({ contours: parsePath("M0 0 H50"), weight: 105, gain: 1.235, width: 130, trim: null, m: null });
-    copyLines(b, r, false);
+    copyLines(b, r, false, BOLD);
     expect(r.strokes[2]).toMatchObject({ width: 105, weight: 105, gain: null });
     r.strokes.push({ contours: parsePath("M0 0 H50 V50 Z"), weight: 0, gain: null, width: 0, trim: null, m: null });
-    copyLines(r, b, true);
+    copyLines(r, b, true, BOLD);
     expect(b.strokes[3]?.width).toBe(0);
   });
 });
@@ -386,12 +396,12 @@ describe("two weights of one glyph", () => {
     const r = moved(pair(P, 150, [-50, 700]), 20, 0);
     r.sides = [40, 40];
     const b = pair(P, 195, [-50, 723]);
-    copyCentreLines(r, b, true);
+    copyCentreLines(r, b, true, BOLD);
     expect(sameLines(r, b)).toBe(true);
     expect(b.strokes[0]).toMatchObject({ width: 195, weight: 150, gain: 1.3, trim: [-50, 723] });
     expect(b.sides).toEqual([62, 62]);
     r.strokes.push({ ...(r.strokes[0] as (typeof r.strokes)[0]), contours: parsePath("M0 0 H100"), width: 138, trim: [0, 700] });
-    copyCentreLines(r, b, true);
+    copyCentreLines(r, b, true, BOLD);
     expect(b.strokes).toHaveLength(2);
     expect(b.strokes[1]).toMatchObject({ width: Math.round(138 * 1.3), trim: [0, 700] });
     expect(b.strokes[0]?.trim).toEqual([-50, 723]);
@@ -419,7 +429,7 @@ describe("two weights of one glyph", () => {
   it("puts only the moved points on whole numbers, in the script's own heights", () => {
     const regular = pair(P, 150);
     const bold = docFromGlyph(glyph("M75 723.37 V75 H397 C619 75 619 345 397 345 H75", 195));
-    const fit = boldFit(regular, bold) as { sy: number; ty: number };
+    const fit = boldFit(regular, bold, BOLD) as { sy: number; ty: number };
     const before = pointKeys(bold);
     const built = fitDoc(bold, fit.sy, fit.ty);
     const corner = built.strokes[0]?.contours[0]?.nodes[2] as Node;
@@ -441,7 +451,7 @@ describe("two weights of one glyph", () => {
     );
     expect(roundMoved(stored, pointKeys(stored))).toBe(false);
     const copy = cloneDoc(regular);
-    copyLines(stored, copy, false);
+    copyLines(stored, copy, false, BOLD);
     expect(copy.strokes[0]?.contours[0]?.nodes.every((n, i) => i === 0 || (Number.isInteger(n.x) && Number.isInteger(n.y)))).toBe(true);
   });
 

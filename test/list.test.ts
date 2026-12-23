@@ -214,7 +214,7 @@ describe("the list of fonts on this computer", () => {
 
   it("gives each font a name for the list that is not taken", () => {
     expect(freeId("My Font.git", [])).toBe("my-font");
-    expect(freeId("asanova", ["asanova", "asanova-2"])).toBe("asanova-3");
+    expect(freeId("sample", ["sample", "sample-2"])).toBe("sample-3");
     expect(freeId("日本語", [])).toBe("font");
     expect(freeId("../../etc", [])).toBe("etc");
   });

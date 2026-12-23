@@ -17,7 +17,7 @@ import {
   transformContours,
 } from "../src/geometry.ts";
 import { boldFit, docBounds, docFromEdit, docFromGlyph, docFromOutline, type GlyphData } from "../src/model.ts";
-import { AMP, DATA, EDITS, ENV, FIXTURE, folder, LIST, OUTSIDE, resetFixture, root } from "./fixture.ts";
+import { AMP, BOLD, DATA, EDITS, ENV, FIXTURE, folder, LIST, OUTSIDE, resetFixture, root } from "./fixture.ts";
 
 /** Where the lines font's saved glyphs are kept: in the moji-editor folder of its own repository. */
 const KEPT = join(folder("sample-lines"), "glyphs");
@@ -1844,7 +1844,7 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
     return { Regular: f.glyphs.Regular["0047"], Bold: f.glyphs.Bold["0047"] };
   });
   const [regular, bold] = [docFromGlyph(glyphs.Regular as GlyphData), docFromGlyph(glyphs.Bold as GlyphData)];
-  const own = boldFit(regular, bold) as { sy: number; ty: number };
+  const own = boldFit(regular, bold, BOLD) as { sy: number; ty: number };
   expect(own.sy).toBeLessThan(0.99);
 
   const shown = await fitOnPage();
@@ -1892,7 +1892,7 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
     expect(moved[0]?.x).toBe(to.x);
     for (const v of [moved[0]?.y, moved[0]?.in?.y, moved[0]?.out?.y]) expect(v === undefined || Number.isInteger(v)).toBe(true);
   }
-  const after = boldFit(docFromEdit(files[0]), docFromEdit(files[1])) as { sy: number; ty: number };
+  const after = boldFit(docFromEdit(files[0]), docFromEdit(files[1]), BOLD) as { sy: number; ty: number };
   near(await centre(), transformContours(parsePath(files[1].strokes[0].d), [1, 0, 0, after.sy, 0, after.ty]));
   expect((await fitOnPage()).sy).toBeCloseTo(after.sy, 6);
   const built = docBounds(docFromEdit(files[1])) as { y0: number; y1: number };

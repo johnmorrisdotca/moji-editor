@@ -299,14 +299,18 @@ export function centreInk(doc: Doc, whole: boolean): boolean {
 }
 
 /**
- * Asanova's build squeezes a Bold glyph taller than 350 to the height of its Regular drawing.
- * Returns y' = y * sy + ty, or null when the build leaves the glyph alone.
+ * How a font's build makes its Bold from Regular's lines, as its font.json says it. fitTallerThan: a Bold glyph taller
+ * than this is squeezed to the height of its Regular drawing. gains: [from, gain] pairs, heaviest first: a line of at
+ * least `from` units in Regular is drawn `gain` times as heavy. A font that says neither has neither.
  */
-export function boldFit(regular: Doc, bold: Doc): { sy: number; ty: number } | null {
-  if (bold.mode !== "skeleton" || bold.advance !== null) return null;
+export type BoldRule = { fitTallerThan?: number; gains?: [number, number][] };
+
+/** Returns y' = y * sy + ty, or null when the build leaves the glyph alone. */
+export function boldFit(regular: Doc, bold: Doc, rule: BoldRule): { sy: number; ty: number } | null {
+  if (rule.fitTallerThan === undefined || bold.mode !== "skeleton" || bold.advance !== null) return null;
   const r = docBounds(regular);
   const b = docBounds(bold);
-  if (!r || !b || b.y1 - b.y0 <= 350) return null;
+  if (!r || !b || b.y1 - b.y0 <= rule.fitTallerThan) return null;
   const sy = (r.y1 - r.y0) / (b.y1 - b.y0);
   return { sy, ty: r.y0 - b.y0 * sy };
 }
@@ -333,9 +337,15 @@ export function fitDoc(doc: Doc, sy: number, ty: number, near = (v: number) => v
 /** The glyph that fitDoc was given, from what it returned, to the millionth of a unit: there and back changes nothing. */
 export const unfitDoc = (doc: Doc, sy: number, ty: number): Doc => fitDoc(doc, 1 / sy, -ty / sy, (v) => Math.round(v * 1e6) / 1e6 + 0);
 
-/** Asanova's rule for how much heavier a stroke is in Bold. */
-export function boldGain(weight: number): number {
-  return weight >= 138 ? 1.3 : weight >= 104 ? 1.235 : 1.17;
+/** How much heavier than in Regular a line of this Regular width is drawn in Bold; 1 where the font states no rule. */
+export function boldGain(weight: number, rule: BoldRule): number {
+  return (rule.gains?.find(([from]) => weight >= from) ?? rule.gains?.at(-1))?.[1] ?? 1;
+}
+
+/** The Regular width a Bold width comes from, by the same rule. */
+function regularWidth(bold: number, rule: BoldRule): number {
+  const found = rule.gains?.find(([from, gain]) => Math.round(bold / gain) >= from) ?? rule.gains?.at(-1);
+  return Math.round(bold / (found?.[1] ?? 1));
 }
 
 /** True when two weights draw the same centre lines, so one edit can serve both. */
@@ -347,18 +357,20 @@ export function sameLines(a: Doc, b: Doc): boolean {
 }
 
 /** Copy the centre lines, trims and bearings of one weight onto another, keeping the other's stroke widths. */
-export function copyLines(from: Doc, to: Doc, toBold: boolean): void {
+export function copyLines(from: Doc, to: Doc, toBold: boolean, rule: BoldRule): void {
   to.strokes = from.strokes.map((s, i) => {
     const old = to.strokes[i];
     const width = old
       ? old.width
       : s.width === 0
         ? 0
-        : Math.round(toBold ? s.width * boldGain(s.width) : s.width / boldGain(s.width / 1.235));
+        : toBold
+          ? Math.round(s.width * boldGain(s.width, rule))
+          : regularWidth(s.width, rule);
     return {
       contours: cloneContours(s.contours),
       weight: old ? old.weight : toBold ? s.width : width,
-      gain: old ? old.gain : toBold && s.width ? boldGain(s.width) : null,
+      gain: old ? old.gain : toBold && s.width ? boldGain(s.width, rule) : null,
       width,
       trim: s.trim && [...s.trim],
       m: s.m,
@@ -372,9 +384,9 @@ export function copyLines(from: Doc, to: Doc, toBold: boolean): void {
  * Copy only the centre lines of one weight onto another. Each line that the other weight already has keeps its own
  * stroke width, gain and cuts, and the glyph keeps its own bearings and advance; a line it lacks comes over whole.
  */
-export function copyCentreLines(from: Doc, to: Doc, toBold: boolean): void {
+export function copyCentreLines(from: Doc, to: Doc, toBold: boolean, rule: BoldRule): void {
   const made = cloneDoc(to);
-  copyLines(from, made, toBold);
+  copyLines(from, made, toBold, rule);
   to.strokes = made.strokes.map((s, i) => {
     const old = to.strokes[i];
     return old ? { ...s, trim: old.trim && [...old.trim], m: old.m } : s;

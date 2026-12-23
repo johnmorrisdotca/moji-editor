@@ -44,6 +44,7 @@ type FontDetail = {
     extremes?: boolean;
     centres?: boolean;
   };
+  bold: M.BoldRule;
   compare: { set?: M.CompareSet } & Partial<Record<M.Extreme, string>>;
   licence: string;
   git: string;
@@ -186,7 +187,7 @@ function settle() {
   const raw: Record<string, M.Doc> = {};
   for (const w of font.weights) if (docs[w]) raw[w] = stored(w);
   for (const [w, d] of Object.entries(raw)) {
-    const found = !rawView && font.mode === "skeleton" && isBold(w) && raw.Regular ? M.boldFit(raw.Regular, d) : null;
+    const found = !rawView && font.mode === "skeleton" && isBold(w) && raw.Regular ? M.boldFit(raw.Regular, d, font.bold) : null;
     const f = found && (Math.abs(found.sy - 1) > 1e-9 || Math.abs(found.ty) > 1e-9) ? found : null;
     const was = fits[w];
     if ((!f && !was) || (f && was && Math.abs(f.sy - was.sy) < 1e-9 && Math.abs(f.ty - was.ty) < 1e-9)) continue;
@@ -204,7 +205,7 @@ function copyToLinked() {
   for (const w of font.weights) {
     if (w === weight || !docs[w]) continue;
     const to = stored(w);
-    M.copyLines(from, to, isBold(w));
+    M.copyLines(from, to, isBold(w), font.bold);
     const f = fits[w];
     docs[w] = f ? M.fitDoc(to, f.sy, f.ty) : to;
   }
@@ -360,7 +361,7 @@ function fitFor(w: string, k: string): Fit | null {
   if (font.mode !== "skeleton" || !isBold(w) || !font.weights.includes("Regular")) return null;
   const r = effectiveDoc("Regular", k);
   const b = effectiveDoc(w, k);
-  return r && b ? M.boldFit(r, b) : null;
+  return r && b ? M.boldFit(r, b, font.bold) : null;
 }
 
 function strokesMarkup(d: M.Doc): string {
@@ -1668,7 +1669,7 @@ async function confirmNow(typed = "") {
   const next: Record<string, M.Doc> = {};
   for (const o of behind) {
     const to = M.cloneDoc(stored(o));
-    if (w?.shared && !M.sameLines(stored(), to)) M.copyCentreLines(stored(), to, isBold(o));
+    if (w?.shared && !M.sameLines(stored(), to)) M.copyCentreLines(stored(), to, isBold(o), font.bold);
     const held = versions[o]?.tags.find((t) => t.name === name);
     if (held && !M.sameShape(held, M.docToVersion(to)))
       return setStatus(`${o} already has a different version named “${name}”. Type another name.`);
@@ -1832,7 +1833,7 @@ async function copyToOther() {
   }
   pushUndo();
   const to = stored(w.other);
-  M.copyCentreLines(stored(), to, isBold(w.other));
+  M.copyCentreLines(stored(), to, isBold(w.other), font.bold);
   docs[w.other] = to;
   delete fits[w.other];
   touch();
