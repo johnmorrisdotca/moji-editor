@@ -64,6 +64,9 @@ let pen: { s: number; c: number } | null = null;
 let undoStack: string[] = [];
 let redoStack: string[] = [];
 let drag: Drag | null = null;
+let pointer: { clientX: number; clientY: number } | null = null;
+let hover: { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number } | null = null;
+let hoverFrame = 0;
 let spaceDown = false;
 let filter = "All";
 let outlineCache: Record<string, Record<string, Outline>> = {};
@@ -173,6 +176,62 @@ function handleShown(r: Ref): boolean {
   });
 }
 
+/** The segment under the pointer, in this glyph or a ghost. Nothing while a drag is going on. */
+function findHover(): typeof hover {
+  if (!pointer || drag || spaceDown || !docs[weight]) return null;
+  const own = Number.parseInt(key, 16);
+  const shapes = [
+    ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, char: String.fromCodePoint(own), width: s.width })),
+    ...ghostPlaced.flatMap((g) => g.doc.strokes.map((s) => ({ contours: s.contours, dx: g.dx, dy: 0, char: g.char, width: s.width }))),
+  ];
+  const found = G.nearestSegment(shapes, toDesign(pointer), 6 * unit());
+  if (!found) return null;
+  const shape = shapes[found.shape] as (typeof shapes)[number];
+  const [a, b] = G.segmentNodes(shape.contours[found.hit.contour] as G.Contour, found.hit.segment);
+  return { id: `${found.shape}/${found.hit.contour}/${found.hit.segment}`, char: shape.char, width: shape.width, a, b, dx: shape.dx };
+}
+
+function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = ""): string[] {
+  const line = G.isLine(a, b);
+  const bends = line
+    ? ""
+    : ` · leaves ${fmt(G.lineAngle({ x: 0, y: 0 }, G.tangentOnSegment(a, b, 0)), 1)}° arrives ${fmt(G.lineAngle({ x: 0, y: 0 }, G.tangentOnSegment(a, b, 1)), 1)}°`;
+  return [
+    `${char} · ${line ? "line" : "curve"} · ${fmt(G.lineAngle(a, b), 2)}°${line ? "" : " end to end"}${extra}`,
+    `length ${fmt(G.dist(a, b), 2)}${width ? ` · width ${width}` : ""}`,
+    `${fmt(a.x)}, ${fmt(a.y)} to ${fmt(b.x)}, ${fmt(b.y)}${bends}`,
+  ];
+}
+
+/** The two fixed rows of the side bar: what is selected, and what the pointer is over. */
+function renderMeasure() {
+  const put = (id: string, lines: string[]) => {
+    $(id).innerHTML = [0, 1, 2].map((i) => `<div title="${esc(lines[i] ?? "")}">${esc(lines[i] ?? "")}</div>`).join("");
+  };
+  let chosen: [G.Node, G.Node] | null = null;
+  let selected = ["–"];
+  if (docs[weight] && sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
+    chosen = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+    selected = segmentLines(String.fromCodePoint(Number.parseInt(key, 16)), doc().strokes[sel.seg.s]?.width ?? 0, ...chosen);
+  } else if (docs[weight] && sel.handle && nodeAt(sel.handle)?.[sel.handle.which]) {
+    const n = nodeAt(sel.handle);
+    const h = n[sel.handle.which] as G.Pt;
+    selected = [
+      `handle ${sel.handle.which} · ${fmt(G.lineAngle(n, h), 2)}°`,
+      `length ${fmt(G.dist(n, h), 2)}`,
+      `from ${fmt(n.x)}, ${fmt(n.y)}`,
+    ];
+  }
+  put("m-sel", selected);
+  if (!hover) return put("m-hov", ["–"]);
+  const both = chosen && G.isLine(...chosen) && G.isLine(hover.a, hover.b);
+  const turn = both ? G.angleBetween(G.lineAngle(...(chosen as [G.Node, G.Node])), G.lineAngle(hover.a, hover.b)) : 0;
+  put(
+    "m-hov",
+    segmentLines(hover.char, hover.width, hover.a, hover.b, both ? ` · ${turn > 0 ? "+" : ""}${fmt(turn, 2)}° from selected` : ""),
+  );
+}
+
 function renderCanvas() {
   const d = docs[weight];
   if (!d) return;
@@ -252,6 +311,12 @@ function renderCanvas() {
       out += `<text class="t" x="${mid.x + 10 * u}" y="${mid.y - 8 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(a, b))}°</text>`;
     }
   }
+  hover = findHover();
+  if (hover) {
+    const mid = G.pointOnSegment(hover.a, hover.b, 0.5);
+    out += `<g transform="translate(${hover.dx} 0)"><path class="hover" d="${segPath(hover.a, hover.b)}"/>`;
+    out += `<text class="hv" x="${mid.x + 10 * u}" y="${mid.y + 16 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(hover.a, hover.b))}°</text></g>`;
+  }
   const r = 4 * u;
   let handles = "";
   let points = "";
@@ -283,6 +348,7 @@ function renderCanvas() {
   }
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.innerHTML = out;
+  renderMeasure();
 }
 
 function renderPreview() {
@@ -1151,7 +1217,15 @@ window.addEventListener(
 svg.addEventListener("pointermove", (e) => {
   if (!docs[weight]) return;
   const p = toDesign(e);
-  if (!drag) return readout(p);
+  pointer = { clientX: e.clientX, clientY: e.clientY };
+  if (!drag) {
+    if (!hoverFrame)
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0;
+        if (findHover()?.id !== hover?.id) renderCanvas();
+      });
+    return readout(p);
+  }
   if (drag.kind === "pan") {
     const u = unit();
     view.x = drag.vx - (e.clientX - drag.cx) * u;
@@ -1231,6 +1305,11 @@ svg.addEventListener("pointerup", () => {
   renderCanvas();
   renderInspector();
   renderChrome();
+});
+
+svg.addEventListener("pointerleave", () => {
+  pointer = null;
+  if (hover) renderCanvas();
 });
 
 svg.addEventListener(

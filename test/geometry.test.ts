@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   alignNodes,
+  angleBetween,
   type Contour,
   carryLocks,
   cloneContours,
@@ -13,6 +14,7 @@ import {
   moveNode,
   type Node,
   nearestOnContours,
+  nearestSegment,
   parsePath,
   pointOnSegment,
   reverseContour,
@@ -418,5 +420,41 @@ describe("matrices", () => {
     expect(serialisePath(transformContours(v, invertMatrix(m)))).toBe(serialisePath(arch));
     const scaled: [number, number, number, number, number, number] = [1.055, 0, 0, 0.5, 10, -20];
     expect(serialisePath(transformContours(transformContours(arch, scaled), invertMatrix(scaled)))).toBe(serialisePath(arch));
+  });
+});
+
+describe("the segment under the pointer", () => {
+  const leg = { contours: parsePath("M394 382 L652 755"), dx: 0, dy: 0 };
+  const bar = { contours: parsePath("M0 100 H300 M0 400 C100 300 200 300 300 400"), dx: 1000, dy: 50 };
+
+  it("is the nearest one of all the shapes, where each is drawn", () => {
+    const own = nearestSegment([leg, bar], { x: 525, y: 566 }, 6);
+    expect(own).toMatchObject({ shape: 0, hit: { contour: 0, segment: 0 } });
+    const moved = nearestSegment([leg, bar], { x: 1150, y: 153 }, 6);
+    expect(moved).toMatchObject({ shape: 1, hit: { contour: 0, segment: 0 } });
+    expect(moved?.hit.dist).toBeCloseTo(3, 6);
+    expect(moved?.hit.y).toBe(100);
+    expect(nearestSegment([leg, bar], { x: 1150, y: 378 }, 6)).toMatchObject({ shape: 1, hit: { contour: 1, segment: 0 } });
+  });
+
+  it("is nothing beyond the reach, and the first shape of two equally near", () => {
+    expect(nearestSegment([leg, bar], { x: 1150, y: 160 }, 6)).toBeNull();
+    expect(nearestSegment([], { x: 0, y: 0 }, 6)).toBeNull();
+    const twin = { ...leg };
+    expect(nearestSegment([leg, twin], { x: 523, y: 568 }, 6)?.shape).toBe(0);
+    const near = { contours: parsePath("M394 383 L652 756"), dx: 0, dy: 0 };
+    expect(nearestSegment([leg, near], { x: 520, y: 566 }, 6)?.shape).toBe(1);
+  });
+
+  it("gives the turn from one line angle to another, never more than a quarter turn", () => {
+    expect(angleBetween(30, 45)).toBe(15);
+    expect(angleBetween(45, 30)).toBe(-15);
+    expect(angleBetween(170, 10)).toBe(20);
+    expect(angleBetween(10, 170)).toBe(-20);
+    expect(angleBetween(0, 90)).toBe(90);
+    expect(angleBetween(90, 0)).toBe(90);
+    expect(angleBetween(55.31, 55.31)).toBe(0);
+    const tail = lineAngle({ x: 394, y: 382 }, { x: 652, y: 755 });
+    expect(angleBetween(tail, lineAngle({ x: 652, y: 755 }, { x: 394, y: 382 }))).toBe(0);
   });
 });

@@ -313,6 +313,30 @@ h2 {
 #right .ver-actions {
   min-height: 27px;
 }
+#measure {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-auto-rows: 48px;
+  font-size: 12px;
+  gap: 2px 6px;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dotted var(--line);
+}
+#measure > span {
+  color: #5b6670;
+}
+#measure div div {
+  height: 16px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#m-hov div:first-child {
+  color: #a35f00;
+  font-weight: 600;
+}
 #right .big {
   font-size: 30px;
   line-height: 1;
@@ -429,6 +453,10 @@ dialog {
 #canvas text.gh {
   fill: #7b8790;
 }
+#canvas text.hv {
+  fill: #a35f00;
+  font-weight: 600;
+}
 #canvas path,
 #canvas line,
 #canvas rect,
@@ -477,6 +505,10 @@ dialog {
 #canvas .refmark {
   stroke: #e08a00;
   stroke-width: 3;
+}
+#canvas .hover {
+  stroke: #e08a00;
+  stroke-width: 4;
 }
 #canvas .hl {
   stroke: #6f7c86;

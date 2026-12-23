@@ -406,6 +406,29 @@ export function lineAngle(a: Pt, b: Pt): number {
   return Math.abs(r - 180) < 1e-9 ? 0 : r;
 }
 
+/** How far a line at angle `from` must turn to lie along `to`, both as lineAngle gives them: more than -90, at most 90. */
+export function angleBetween(from: number, to: number): number {
+  const d = (((to - from) % 180) + 180) % 180;
+  return d > 90 ? d - 180 : d;
+}
+
+/**
+ * The nearest segment of several shapes, each drawn moved by (dx, dy), within `reach` of a point.
+ * Of two equally near, the shape listed first wins.
+ */
+export function nearestSegment(
+  shapes: { contours: Contour[]; dx: number; dy: number }[],
+  p: Pt,
+  reach: number,
+): { shape: number; hit: Hit } | null {
+  let best: { shape: number; hit: Hit } | null = null;
+  shapes.forEach((s, i) => {
+    const hit = nearestOnContours(s.contours, { x: p.x - s.dx, y: p.y - s.dy });
+    if (hit && hit.dist <= reach && (!best || hit.dist < best.hit.dist)) best = { shape: i, hit };
+  });
+  return best;
+}
+
 /** Turn the line pivot→end to a line angle, keeping its length and the way it points (never flipping it over). */
 export function rotateTo(pivot: Pt, end: Pt, deg: number): Pt {
   const len = dist(pivot, end);

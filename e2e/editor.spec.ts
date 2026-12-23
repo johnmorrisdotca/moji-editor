@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { lineAngle, parsePath } from "../src/geometry.ts";
+import { angleBetween, isLine, lineAngle, parsePath, pointOnSegment, segmentCount, segmentNodes } from "../src/geometry.ts";
 
 const EDITS = "test-results/edits";
 const SHOTS = process.env.FUDE_SHOTS ?? "test-results/shots";
@@ -36,6 +36,21 @@ async function clickOn(page: Page, x: number, y: number, count = 1) {
   else await page.mouse.click(p.x, p.y);
 }
 
+/** The longest straight line of a ghost glyph: where its middle is on the canvas, its angle and its own end points. */
+async function ghostLine(page: Page, nth: number) {
+  const ghost = await page.evaluate((n) => {
+    const g = document.querySelectorAll("#canvas g.ghost")[n] as SVGGElement;
+    return { dx: g.transform.baseVal.getItem(0).matrix.e, paths: [...g.querySelectorAll("path.cl")].map((q) => q.getAttribute("d") ?? "") };
+  }, nth);
+  const lines = ghost.paths.flatMap((d) =>
+    parsePath(d).flatMap((c) => Array.from({ length: segmentCount(c) }, (_, i) => segmentNodes(c, i)).filter(([a, b]) => isLine(a, b))),
+  );
+  const [a, b] = lines.sort(
+    (q, r) => Math.hypot(r[1].x - r[0].x, r[1].y - r[0].y) - Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y),
+  )[0] as (typeof lines)[0];
+  return { x: (a.x + b.x) / 2 + ghost.dx, y: (a.y + b.y) / 2, angle: lineAngle(a, b), a, b };
+}
+
 const path = (page: Page, i = 0) => page.locator(`[data-k="d:${i}"]`).inputValue();
 const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, name) });
 
@@ -61,7 +76,8 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   page.on("pageerror", (e) => errors.push(e.message));
   await openAmpersand(page);
   expect(await path(page)).toBe(AMP);
-  await expect(page.locator("#canvas path.ink")).toHaveCount(4);
+  await expect(page.locator("#canvas > path.ink")).toHaveCount(1);
+  await expect(page.locator("#canvas g.ghost")).toHaveCount(3);
   await shot(page, "01-asanova-ampersand.png");
 
   await dragOn(page, [707, 653], [720, 640]);
@@ -156,13 +172,14 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
 
   await page.locator("#ghosts").fill("R");
   await page.getByRole("button", { name: "Behind" }).click();
-  await clickOn(page, 523, 568.5);
-  await expect(page.locator("#ref")).toContainText("124.67°");
+  const stem = await ghostLine(page, 0);
+  await clickOn(page, stem.x, stem.y);
+  await expect(page.locator("#ref")).toContainText(`${Math.round(stem.angle * 100) / 100}°`);
   await expect(page.locator("#ref")).toContainText("R (straight line)");
   await clickOn(page, 454.5, 465.5);
   await page.getByRole("button", { name: "Apply to selected line" }).click();
   const leg = parsePath(await path(page))[0]?.nodes ?? [];
-  expect(lineAngle(leg[0] as { x: number; y: number }, leg[1] as { x: number; y: number })).toBeCloseTo(124.67, 1);
+  expect(lineAngle(leg[0] as { x: number; y: number }, leg[1] as { x: number; y: number })).toBeCloseTo(stem.angle, 1);
   await shot(page, "09-angle-from-ghost.png");
   await page.getByRole("button", { name: "Undo" }).click();
 
@@ -635,5 +652,77 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   expect(text).toContain('&  U+0026  Regular  confirmed "v1"');
   expect(text).toContain(`    was  ${AMP}`);
   expect(execFileSync("node", ["scripts/confirmed.ts", "michroma-jp"], { env, encoding: "utf8" })).toContain("No confirmed glyphs");
+  expect(errors).toEqual([]);
+});
+
+test("pointing at a line shows its angle and size beside the selected one's, without selecting it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const hovered = page.locator("#m-hov div").first();
+  const selected = page.locator("#m-sel div").first();
+  const mark = page.locator("#canvas path.hover");
+  const boxes = async () => ({
+    canvas: await page.locator("#canvas").boundingBox(),
+    sections: await page.locator("#right section").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON())),
+  });
+  const moveTo = async (x: number, y: number) => {
+    const p = await client(page, x, y);
+    await page.mouse.move(p.x - 30, p.y - 30);
+    await page.mouse.move(p.x, p.y);
+  };
+  const round = (v: number) => `${Math.round(v * 100) / 100}`;
+
+  await expect(hovered).toHaveText("–");
+  await expect(selected).toHaveText("–");
+  await page.locator("#ghosts").fill("R");
+  await clickOn(page, 454.5, 465.5);
+  const own = lineAngle({ x: 707, y: 653 }, { x: 202, y: 278 });
+  await expect(selected).toHaveText(`& · line · ${round(own)}°`);
+  await moveTo(-150, 350);
+  await expect(hovered).toHaveText("–");
+  const before = await boxes();
+
+  const leg = await ghostLine(page, 0);
+  await moveTo(leg.x, leg.y);
+  await expect(mark).toHaveCount(1);
+  expect(await mark.evaluate((e) => getComputedStyle(e).stroke)).toBe("rgb(224, 138, 0)");
+  const turn = angleBetween(own, leg.angle);
+  await expect(hovered).toHaveText(`R · line · ${round(leg.angle)}° · ${turn > 0 ? "+" : ""}${round(turn)}° from selected`);
+  await expect(page.locator("#m-hov div").nth(1)).toHaveText(/^length [\d.]+ · width \d+$/);
+  await expect(page.locator("#m-hov div").nth(2)).toHaveText(`${leg.a.x}, ${leg.a.y} to ${leg.b.x}, ${leg.b.y}`);
+  for (const row of await page.locator("#measure div div").all())
+    expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect(page.locator("#canvas text.hv")).toHaveText(`${Math.round(leg.angle * 10) / 10}°`);
+  await expect(selected).toHaveText(`& · line · ${round(own)}°`);
+  await expect(page.locator("#canvas .segsel")).toHaveCount(1);
+  await expect(page.locator("#sel")).toContainText("Straight line");
+  await expect(page.locator("#ref")).toContainText("None yet");
+  expect(await boxes()).toEqual(before);
+  await shot(page, "20-hover-beside-selected.png");
+
+  const [a, b] = segmentNodes(parsePath(AMP)[1] as ReturnType<typeof parsePath>[0], 0);
+  const onCurve = pointOnSegment(a, b, 0.5);
+  await moveTo(onCurve.x, onCurve.y);
+  await expect(hovered).toHaveText(/^& · curve · [\d.]+° end to end$/);
+  await expect(page.locator("#m-hov div").nth(2)).toContainText("leaves");
+  await expect(hovered).not.toContainText("from selected");
+  await expect(page.locator("#canvas .segsel")).toHaveCount(1);
+  expect(await boxes()).toEqual(before);
+
+  const from = await client(page, 707, 653);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.move(from.x + 40, from.y + 40);
+  await expect(mark).toHaveCount(0);
+  await expect(hovered).toHaveText("–");
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo" }).click();
+
+  await moveTo(-150, 350);
+  await expect(mark).toHaveCount(0);
+  await expect(hovered).toHaveText("–");
+  expect(await path(page)).toBe(AMP);
   expect(errors).toEqual([]);
 });
