@@ -2,8 +2,9 @@
 
 usage: export_asanova.py <path/to/build.py> <out.json>
 
-The script is loaded as a module, never run as a program, and its ROOT is
-pointed at a scratch folder, so nothing is written into the font's repository.
+The script is loaded as a module, never run as a program, its ROOT is pointed
+at a scratch folder and no bytecode is cached, so nothing is written into the
+font's repository.
 """
 
 import contextlib
@@ -40,6 +41,7 @@ def compose(first, second):
 
 def export(build_py, out):
     src = Path(build_py).resolve()
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(src.parent))
     spec = importlib.util.spec_from_file_location("fude_font_build", src)
     b = importlib.util.module_from_spec(spec)
