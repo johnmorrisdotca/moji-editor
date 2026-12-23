@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   angleBetween,
+  angleGap,
+  gap,
   isLine,
   lineAngle,
   nearestOnContours,
@@ -768,7 +770,7 @@ test("no orange mark stays behind when the glyph, the zoom, the lines or the gho
   page.on("pageerror", (e) => errors.push(e.message));
   await openAmpersand(page);
   const hovered = page.locator("#m-hov div").first();
-  const mark = page.locator("#canvas path.hover");
+  const mark = page.locator("#canvas .hover");
   const refmark = page.locator("#canvas path.refmark");
   const title = page.locator("#glyph-title");
   const moveTo = async (x: number, y: number) => {
@@ -872,6 +874,133 @@ test("no orange mark stays behind when the glyph, the zoom, the lines or the gho
   await expect(title).toContainText("U+0041");
   await expect(refmark).toHaveCount(0);
   await expect(mark).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("two selected points show how far apart they are, and two selected lines can be given one angle", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const rows = page.locator("#m-sel div");
+  const pointed = page.locator("#m-hov div");
+  const status = page.locator("#status");
+  const round = (v: number) => `${Math.round(v * 100) / 100}`;
+  const shiftClick = async (x: number, y: number) => {
+    await page.keyboard.down("Shift");
+    await clickOn(page, x, y);
+    await page.keyboard.up("Shift");
+  };
+  const fits = async () => {
+    for (const row of await page.locator("#measure div div").all())
+      expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  };
+  const before = await page.locator("#canvas").boundingBox();
+
+  await clickOn(page, 707, 653);
+  await expect(page.locator("#canvas .measure")).toHaveCount(0);
+  const far = await client(page, 202, 278);
+  await page.mouse.move(far.x - 30, far.y - 30);
+  await page.mouse.move(far.x, far.y);
+  let g = gap({ x: 707, y: 653 }, { x: 202, y: 278 });
+  await expect(page.locator("#canvas circle.hover")).toHaveCount(1);
+  await expect(pointed.nth(0)).toHaveText("& · point · 202, 278");
+  await expect(pointed.nth(1)).toHaveText(`${round(g.distance)} from selected · angle ${round(g.angle)}°`);
+  await expect(pointed.nth(2)).toHaveText("across 505 · up/down 375");
+
+  await shiftClick(202, 278);
+  await expect(rows.nth(0)).toHaveText(`2 points · distance ${round(g.distance)} · angle ${round(g.angle)}°`);
+  await expect(rows.nth(1)).toHaveText("across 505 · up/down 375");
+  await expect(rows.nth(2)).toHaveText("707, 653 to 202, 278");
+  await expect(page.locator("#canvas .measure")).toHaveAttribute("d", "M707 653L202 278");
+  await fits();
+  await shot(page, "21-two-points-distance.png");
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#canvas .measure")).toHaveCount(0);
+  await expect(rows.nth(0)).toHaveText("–");
+  await clickOn(page, 707, 653);
+  await page.keyboard.press("Shift+ArrowRight");
+  await shiftClick(202, 278);
+  g = gap({ x: 717, y: 653 }, { x: 202, y: 278 });
+  await expect(rows.nth(0)).toHaveText(`2 points · distance ${round(g.distance)} · angle ${round(g.angle)}°`);
+  await expect(page.locator("#canvas .measure")).toHaveAttribute("d", "M717 653L202 278");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("#canvas .measure")).toHaveAttribute("d", "M717 652L202 277");
+  await expect(rows.nth(0)).toHaveText(`2 points · distance ${round(g.distance)} · angle ${round(g.angle)}°`);
+
+  await page.locator('[data-k="gap-x"]').fill("-500");
+  await page.locator('[data-k="gap-x"]').press("Enter");
+  expect(await path(page)).toContain("M717 652 L217 277");
+  await expect(rows.nth(1)).toHaveText("across 500 · up/down 375");
+  await page.locator('[data-k="gap-y"]').fill("-400");
+  await page.locator('[data-k="gap-y"]').press("Enter");
+  expect(await path(page)).toContain("M717 652 L217 252");
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toBe(AMP);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(rows.nth(0)).toHaveText(/^\d+ points$/);
+  await expect(rows.nth(1)).toHaveText(/^width [\d.]+ · height [\d.]+$/);
+  await expect(page.locator("#canvas .measure")).toHaveCount(0);
+  await fits();
+
+  await page.getByRole("button", { name: "Paste a path…" }).click();
+  await page.locator("#paste-text").fill("M100 700 L180 0 M400 700 L330 0");
+  await page.getByRole("button", { name: "Replace the whole glyph" }).click();
+  const lines = async () => {
+    const [p, q] = parsePath(await path(page));
+    return [p, q].map((c) => segmentNodes(c as ReturnType<typeof parsePath>[0], 0));
+  };
+  const [l0, r0] = [lineAngle({ x: 100, y: 700 }, { x: 180, y: 0 }), lineAngle({ x: 400, y: 700 }, { x: 330, y: 0 })];
+  await clickOn(page, 365, 350);
+  await shiftClick(140, 350);
+  await expect(rows.nth(0)).toHaveText(`right · line · ${round(r0)}° · length ${round(Math.hypot(70, 700))}`);
+  await expect(rows.nth(1)).toHaveText(`left · line · ${round(l0)}° · length ${round(Math.hypot(80, 700))}`);
+  await expect(rows.nth(2)).toHaveText(`differ by ${round(Math.abs(angleBetween(r0, l0)))}°`);
+  await expect(page.locator("#canvas .segsel")).toHaveCount(2);
+  await expect(page.locator("#canvas text.t").filter({ hasText: "left" })).toHaveCount(1);
+  await expect(page.locator("#canvas text.t").filter({ hasText: "right" })).toHaveCount(1);
+  await expect(page.locator("#sel button").filter({ hasText: "angle" })).toHaveText(["Use left's angle", "Use right's angle"]);
+  await expect(page.locator('[data-a="pivot-start"]')).toHaveClass(/on/);
+  await expect(page.locator('[data-a="pivot1-start"]')).toHaveClass(/on/);
+  await fits();
+  await shot(page, "22-two-lines-one-angle.png");
+
+  await page.getByRole("button", { name: "Average" }).click();
+  let [left, right] = (await lines()) as [ReturnType<typeof segmentNodes>, ReturnType<typeof segmentNodes>];
+  expect(lineAngle(...left)).toBeCloseTo(lineAngle(...right), 1);
+  expect(lineAngle(...left)).toBeCloseTo(l0 + angleBetween(l0, r0) / 2, 1);
+  expect([left[0].x, left[0].y, right[0].x, right[0].y]).toEqual([100, 700, 400, 700]);
+  expect(Math.hypot(left[1].x - 100, left[1].y - 700)).toBeCloseTo(Math.hypot(80, 700), 1);
+  await expect(rows.nth(2)).toHaveText("the same angle");
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toBe("M100 700 L180 0 M400 700 L330 0");
+
+  await clickOn(page, 365, 350);
+  await shiftClick(140, 350);
+  await page.getByLabel("Mirrored").check();
+  await expect(rows.nth(2)).toHaveText(`mirrored · differ by ${round(Math.abs(angleGap(r0, l0, true)))}°`);
+  await page.getByRole("button", { name: "Use left's angle" }).click();
+  [left, right] = (await lines()) as [ReturnType<typeof segmentNodes>, ReturnType<typeof segmentNodes>];
+  expect(lineAngle(...left)).toBeCloseTo(l0, 6);
+  expect(lineAngle(...right)).toBeCloseTo(180 - l0, 1);
+  expect([right[0].x, right[0].y]).toEqual([400, 700]);
+  await expect(rows.nth(2)).toHaveText("mirrored · the same angle");
+  await page.getByRole("button", { name: "Undo" }).click();
+
+  await clickOn(page, 365, 350);
+  await page.keyboard.press("l");
+  await shiftClick(140, 350);
+  await page.getByLabel("Mirrored").uncheck();
+  await expect(page.getByRole("button", { name: "Use left's angle" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Average" })).toBeDisabled();
+  await expect(page.locator("#sel")).toContainText("The right line is locked at both ends");
+  await page.getByRole("button", { name: "Use right's angle" }).click();
+  [left, right] = (await lines()) as [ReturnType<typeof segmentNodes>, ReturnType<typeof segmentNodes>];
+  expect(lineAngle(...left)).toBeCloseTo(r0, 1);
+  expect([right[0].x, right[0].y, right[1].x, right[1].y]).toEqual([400, 700, 330, 0]);
+  await expect(status).not.toContainText("locked");
+  expect(await page.locator("#canvas").boundingBox()).toEqual(before);
   expect(errors).toEqual([]);
 });
 

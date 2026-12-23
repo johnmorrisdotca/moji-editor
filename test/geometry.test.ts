@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   alignNodes,
   angleBetween,
+  angleGap,
   type Contour,
   canEven,
   carryLocks,
   cloneContours,
   deleteNode,
+  endStaysByDefault,
   evenHandles,
+  gap,
   insertNode,
   invertMatrix,
   lineAngle,
@@ -15,6 +18,7 @@ import {
   moveHandle,
   moveNode,
   type Node,
+  nearestNode,
   nearestOnContours,
   nearestSegment,
   parsePath,
@@ -22,6 +26,7 @@ import {
   reverseContour,
   rotateTo,
   roundContours,
+  sameAngles,
   segmentCount,
   segmentToCurve,
   segmentToLine,
@@ -31,6 +36,8 @@ import {
   setSmooth,
   strokeBounds,
   transformContours,
+  turnEnds,
+  turnLines,
 } from "../src/geometry.ts";
 
 const R = "M75 700 V75 H401 C639 75 639 381 401 381 H219 M394 382 L652 755";
@@ -522,5 +529,138 @@ describe("handles of one length on both sides", () => {
     moveHandle(n, "out", { x: 50, y: 70 });
     expect([n.x, n.y]).toEqual([30, 30]);
     expect(Math.hypot((n.in?.x ?? 0) - 30, (n.in?.y ?? 0) - 30)).toBeCloseTo(Math.hypot(20, 40), 9);
+  });
+});
+
+describe("two points and two lines", () => {
+  const node = (x: number, y: number, locked = false): Node => ({
+    x,
+    y,
+    in: null,
+    out: null,
+    smooth: false,
+    ...(locked ? { locked } : {}),
+  });
+
+  it("measures from one point to another: straight, across, down and the angle", () => {
+    expect(gap({ x: 100, y: 700 }, { x: 400, y: 300 })).toEqual({
+      distance: 500,
+      across: 300,
+      down: -400,
+      angle: lineAngle({ x: 0, y: 0 }, { x: 3, y: -4 }),
+    });
+    expect(gap({ x: 10, y: 10 }, { x: 10, y: 60 })).toEqual({ distance: 50, across: 0, down: 50, angle: 90 });
+    expect(gap({ x: 60, y: 10 }, { x: 10, y: 10 })).toEqual({ distance: 50, across: -50, down: 0, angle: 0 });
+  });
+
+  it("finds the nearest point of several shapes within reach", () => {
+    const shapes = [
+      { contours: parsePath("M0 0 L100 0"), dx: 0, dy: 0 },
+      { contours: parsePath("M0 0 L0 100"), dx: 200, dy: 0 },
+    ];
+    expect(nearestNode(shapes, { x: 203, y: 96 }, 6)).toEqual({ shape: 1, contour: 0, node: 1, dist: 5 });
+    expect(nearestNode(shapes, { x: 50, y: 0 }, 6)).toBeNull();
+  });
+
+  it("gives the first's angle, the second's, or the one halfway by the shorter turn", () => {
+    expect(sameAngles(60, 70, "first")).toEqual([60, 60]);
+    expect(sameAngles(60, 70, "second")).toEqual([70, 70]);
+    expect(sameAngles(60, 70, "average")).toEqual([65, 65]);
+    expect(sameAngles(175, 5, "average")).toEqual([0, 0]);
+    expect(sameAngles(170, 4, "average")).toEqual([177, 177]);
+    expect(angleGap(60, 70)).toBe(10);
+    expect(angleGap(175, 5)).toBe(10);
+  });
+
+  it("mirrored, the same means the same lean on opposite sides of the upright", () => {
+    expect(sameAngles(60, 120, "average", true)).toEqual([60, 120]);
+    expect(sameAngles(60, 110, "first", true)).toEqual([60, 120]);
+    expect(sameAngles(60, 110, "second", true)).toEqual([70, 110]);
+    expect(sameAngles(60, 110, "average", true)).toEqual([65, 115]);
+    expect(angleGap(60, 110, true)).toBe(10);
+    expect(angleGap(60, 120, true)).toBe(0);
+    expect(sameAngles(90, 90, "average", true)).toEqual([90, 90]);
+  });
+
+  it("turns each line about the end that stays and keeps its length", () => {
+    const [a, b, c, d] = [node(0, 700), node(100, 0), node(400, 700), node(380, 0)];
+    const angles = sameAngles(lineAngle(a, b), lineAngle(c, d), "average");
+    expect(
+      turnLines(
+        [
+          [a, b],
+          [c, d],
+        ],
+        angles,
+      ),
+    ).toBe(true);
+    expect(lineAngle(a, b)).toBeCloseTo(lineAngle(c, d), 9);
+    expect(lineAngle(a, b)).toBeCloseTo(angles[0], 9);
+    expect([a.x, a.y, c.x, c.y]).toEqual([0, 700, 400, 700]);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(Math.hypot(100, 700), 9);
+    expect(b.y).toBeLessThan(a.y);
+    expect(d.y).toBeLessThan(c.y);
+  });
+
+  it("turns joined lines in the order that keeps both angles, and refuses when both would move one point", () => {
+    const [a, b, c] = [node(0, 700), node(200, 0), node(420, 700)];
+    expect(
+      turnLines(
+        [
+          [b, a],
+          [b, c],
+        ],
+        sameAngles(lineAngle(a, b), lineAngle(b, c), "first", true),
+      ),
+    ).toBe(true);
+    expect(angleGap(lineAngle(a, b), lineAngle(b, c), true)).toBeCloseTo(0, 9);
+    expect([b.x, b.y]).toEqual([200, 0]);
+    const [p, q, r] = [node(0, 0), node(100, 10), node(200, 50)];
+    expect(
+      turnLines(
+        [
+          [q, r],
+          [p, q],
+        ],
+        [10, 20],
+      ),
+    ).toBe(true);
+    expect(lineAngle(p, q)).toBeCloseTo(20, 9);
+    expect(lineAngle(q, r)).toBeCloseTo(10, 9);
+    const before = JSON.stringify([a, b, c]);
+    expect(
+      turnLines(
+        [
+          [a, b],
+          [c, b],
+        ],
+        [80, 100],
+      ),
+    ).toBe(false);
+    expect(JSON.stringify([a, b, c])).toBe(before);
+  });
+
+  it("keeps a locked end still: the other end moves, and a line locked at both ends does not turn", () => {
+    const [a, b] = [node(0, 0), node(100, 0, true)];
+    expect(turnEnds(a, b, false)).toEqual([b, a]);
+    expect(turnEnds(a, b, true)).toEqual([b, a]);
+    expect(turnEnds(node(0, 0), node(100, 0), true)?.[0]).toEqual(node(100, 0));
+    expect(turnEnds(node(0, 0, true), node(100, 0, true), false)).toBeNull();
+    const ends = turnEnds(a, b, false) as [Node, Node];
+    turnLines([ends], [45]);
+    expect([b.x, b.y]).toEqual([100, 0]);
+    expect(lineAngle(a, b)).toBeCloseTo(45, 9);
+  });
+
+  it("keeps still the end that joins another segment or sits on a height, else the start", () => {
+    const [open] = parsePath("M0 700 L100 0 L200 700") as [Contour];
+    expect(endStaysByDefault(open, 0, [])).toBe(true);
+    expect(endStaysByDefault(open, 1, [])).toBe(false);
+    expect(endStaysByDefault(open, 0, [700])).toBe(false);
+    const [alone] = parsePath("M0 300 L100 700") as [Contour];
+    expect(endStaysByDefault(alone, 0, [])).toBe(false);
+    expect(endStaysByDefault(alone, 0, [700])).toBe(true);
+    const [closed] = parsePath("M0 0 L100 0 L50 80 Z") as [Contour];
+    expect(endStaysByDefault(closed, 1, [])).toBe(false);
   });
 });

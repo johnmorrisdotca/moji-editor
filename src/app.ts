@@ -50,9 +50,11 @@ let edits: Record<string, M.EditFile> = {};
 let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
 let picked = "";
 let tagName = "";
-let sel: { nodes: Ref[]; seg: SegRef | null; handle: HandleRef | null } = { nodes: [], seg: null, handle: null };
+let sel: { nodes: Ref[]; seg: SegRef | null; handle: HandleRef | null; first?: SegRef } = { nodes: [], seg: null, handle: null };
 let active = 0;
 let pivotEnd = false;
+let pivotFirst = false;
+let mirrored = false;
 let reference: { label: string; angle: number; from: RefFrom } | null = null;
 let ghostText = "";
 let ghostMode: "behind" | "beside" = "beside";
@@ -67,7 +69,7 @@ let pen: { s: number; c: number } | null = null;
 let undoStack: string[] = [];
 let redoStack: string[] = [];
 let drag: Drag | null = null;
-type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number };
+type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number; point?: boolean };
 let pointer: { clientX: number; clientY: number } | null = null;
 let hoverId = "";
 let hoverFrame = 0;
@@ -192,6 +194,13 @@ function findHover(): Hover | null {
     ...ghostPlaced.flatMap((g) => g.doc.strokes.map((s) => ({ contours: s.contours, dx: g.dx, dy: 0, char: g.char, width: s.width }))),
   ];
   const at = `${font.id}/${weight}/${key}/${view.x},${view.y},${view.w}`;
+  const dot = G.nearestNode(shapes, toDesign(pointer), 6 * unit());
+  if (dot) {
+    const shape = shapes[dot.shape] as (typeof shapes)[number];
+    const n = shape.contours[dot.contour]?.nodes[dot.node] as G.Node;
+    const id = `${at}/${shape.char}/${shape.dx}/${dot.shape}/${dot.contour}/point${dot.node}`;
+    return { id, char: shape.char, width: 0, a: n, b: n, dx: shape.dx, point: true };
+  }
   const found = G.nearestSegment(shapes, toDesign(pointer), 6 * unit());
   if (!found) return null;
   const shape = shapes[found.shape] as (typeof shapes)[number];
@@ -229,6 +238,27 @@ function referenceMark(): [G.Pt, G.Pt] | null {
   ];
 }
 
+/** The two selected lines: the one clicked first, then the one shift-clicked, named by where they sit. Null unless both are there. */
+function pair(): { ends: [[G.Node, G.Node], [G.Node, G.Node]]; names: [string, string] } | null {
+  if (!docs[weight] || !sel.first || !sel.seg) return null;
+  const [p, q] = [sel.first, sel.seg].map((r) => {
+    const c = contourAt(r);
+    return c && r.i < G.segmentCount(c) ? G.segmentNodes(c, r.i) : null;
+  });
+  if (!p || !q) return null;
+  const across = Math.abs(q[0].x + q[1].x - p[0].x - p[1].x) >= Math.abs(q[0].y + q[1].y - p[0].y - p[1].y);
+  const inOrder = across ? p[0].x + p[1].x <= q[0].x + q[1].x : p[0].y + p[1].y <= q[0].y + q[1].y;
+  const [one, other] = across ? ["left", "right"] : ["upper", "lower"];
+  return { ends: [p, q], names: inOrder ? [one as string, other as string] : [other as string, one as string] };
+}
+
+/** The points a selection of bare points stands for, when it is not a line: for the distance between two, or the box of more. */
+function looseNodes(): G.Node[] {
+  if (!docs[weight] || sel.seg || sel.handle || sel.nodes.length < 2) return [];
+  const nodes = sel.nodes.map((r) => contourAt(r)?.nodes[r.n]);
+  return nodes.every(Boolean) ? (nodes as G.Node[]) : [];
+}
+
 function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = ""): string[] {
   const line = G.isLine(a, b);
   const bends = line
@@ -248,7 +278,36 @@ function renderMeasure(hover: Hover | null) {
   };
   let chosen: [G.Node, G.Node] | null = null;
   let selected = ["–"];
-  if (docs[weight] && sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
+  const two = pair();
+  const loose = looseNodes();
+  if (two) {
+    const row = (i: 0 | 1) => {
+      const [a, b] = two.ends[i];
+      return `${two.names[i]} · ${G.isLine(a, b) ? "line" : "curve"} · ${fmt(G.lineAngle(a, b), 2)}° · length ${fmt(G.dist(a, b), 2)}`;
+    };
+    const apart = G.angleGap(G.lineAngle(...two.ends[0]), G.lineAngle(...two.ends[1]), mirrored);
+    selected = [
+      row(0),
+      row(1),
+      `${mirrored ? "mirrored · " : ""}${Math.abs(apart) < 0.005 ? "the same angle" : `differ by ${fmt(Math.abs(apart), 2)}°`}`,
+    ];
+  } else if (loose.length === 2) {
+    const [a, b] = loose as [G.Node, G.Node];
+    const g = G.gap(a, b);
+    selected = [
+      `2 points · distance ${fmt(g.distance, 2)} · angle ${fmt(g.angle, 2)}°`,
+      `across ${fmt(Math.abs(g.across), 2)} · up/down ${fmt(Math.abs(g.down), 2)}`,
+      `${fmt(a.x)}, ${fmt(a.y)} to ${fmt(b.x)}, ${fmt(b.y)}`,
+    ];
+  } else if (loose.length > 2) {
+    const xs = loose.map((n) => n.x);
+    const ys = loose.map((n) => n.y);
+    selected = [
+      `${loose.length} points`,
+      `width ${fmt(Math.max(...xs) - Math.min(...xs), 2)} · height ${fmt(Math.max(...ys) - Math.min(...ys), 2)}`,
+      `${fmt(Math.min(...xs))}, ${fmt(Math.min(...ys))} to ${fmt(Math.max(...xs))}, ${fmt(Math.max(...ys))}`,
+    ];
+  } else if (docs[weight] && sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
     chosen = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
     selected = segmentLines(String.fromCodePoint(Number.parseInt(key, 16)), doc().strokes[sel.seg.s]?.width ?? 0, ...chosen);
   } else if (docs[weight] && sel.handle && nodeAt(sel.handle)?.[sel.handle.which]) {
@@ -262,6 +321,15 @@ function renderMeasure(hover: Hover | null) {
   }
   put("m-sel", selected);
   if (!hover) return put("m-hov", ["–"]);
+  if (hover.point) {
+    const one = sel.nodes.length === 1 && !sel.handle ? contourAt(sel.nodes[0] as Ref)?.nodes[(sel.nodes[0] as Ref).n] : null;
+    const g = one && one !== hover.a ? G.gap(one, { x: hover.a.x + hover.dx, y: hover.a.y }) : null;
+    return put("m-hov", [
+      `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}`,
+      g ? `${fmt(g.distance, 2)} from selected · angle ${fmt(g.angle, 2)}°` : "",
+      g ? `across ${fmt(Math.abs(g.across), 2)} · up/down ${fmt(Math.abs(g.down), 2)}` : "",
+    ]);
+  }
   const both = chosen && G.isLine(...chosen) && G.isLine(hover.a, hover.b);
   const turn = both ? G.angleBetween(G.lineAngle(...(chosen as [G.Node, G.Node])), G.lineAngle(hover.a, hover.b)) : 0;
   put(
@@ -341,18 +409,25 @@ function renderCanvas() {
     }
   const from = referenceMark();
   if (from) out += `<path class="refmark" d="M${from[0].x} ${from[0].y}L${from[1].x} ${from[1].y}"/>`;
-  if (sel.seg) {
-    const c = contourAt(sel.seg);
-    if (c && sel.seg.i < G.segmentCount(c)) {
-      const [a, b] = G.segmentNodes(c, sel.seg.i);
-      const mid = G.pointOnSegment(a, b, 0.5);
-      out += `<path class="segsel" d="${segPath(a, b)}"/>`;
-      out += `<text class="t" x="${mid.x + 10 * u}" y="${mid.y - 8 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(a, b))}°</text>`;
-    }
+  const two = pair();
+  for (const [i, r] of [sel.first, sel.seg].entries()) {
+    const c = r && (i || two) ? contourAt(r) : null;
+    if (!r || !c || r.i >= G.segmentCount(c)) continue;
+    const [a, b] = G.segmentNodes(c, r.i);
+    const mid = G.pointOnSegment(a, b, 0.5);
+    out += `<path class="segsel" d="${segPath(a, b)}"/>`;
+    out += `<text class="t" x="${mid.x + 10 * u}" y="${mid.y - 8 * u}" font-size="${fs * 1.2}">${two ? `${two.names[i]} ` : ""}${fmt(G.lineAngle(a, b))}°</text>`;
+  }
+  const loose = looseNodes();
+  if (loose.length === 2) {
+    const [a, b] = loose as [G.Node, G.Node];
+    out += `<path class="measure" d="M${a.x} ${a.y}L${b.x} ${b.y}"/>`;
+    out += `<text class="t" x="${(a.x + b.x) / 2 + 10 * u}" y="${(a.y + b.y) / 2 - 8 * u}" font-size="${fs * 1.2}">${fmt(G.dist(a, b))}</text>`;
   }
   const hover = findHover();
   hoverId = hover?.id ?? "";
-  if (hover) {
+  if (hover?.point) out += `<circle class="hover" cx="${hover.a.x + hover.dx}" cy="${hover.a.y}" r="${7 * u}"/>`;
+  else if (hover) {
     const mid = G.pointOnSegment(hover.a, hover.b, 0.5);
     out += `<g transform="translate(${hover.dx} 0)"><path class="hover" d="${segPath(hover.a, hover.b)}"/>`;
     out += `<text class="hv" x="${mid.x + 10 * u}" y="${mid.y + 16 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(hover.a, hover.b))}°</text></g>`;
@@ -458,16 +533,44 @@ function lockButtons(): string {
 /** The two ends of the selected line as [the one that stays, the one that moves]; a locked end is the one that stays. */
 function segmentEnds(): [G.Node, G.Node] | null {
   if (!sel.seg) return null;
-  const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
-  const [pivot, moving] = pivotEnd ? [b, a] : [a, b];
-  if (!moving.locked) return [pivot, moving];
-  if (!pivot.locked) return [moving, pivot];
-  setStatus("Both ends of this line are locked: unlock one to turn or resize it.");
-  return null;
+  const ends = G.turnEnds(...G.segmentNodes(contourAt(sel.seg), sel.seg.i), pivotEnd);
+  if (!ends) setStatus("Both ends of this line are locked: unlock one to turn or resize it.");
+  return ends;
+}
+
+/** The panel for two selected lines: which end of each stays, and the buttons that give them one angle. */
+function pairHtml(two: NonNullable<ReturnType<typeof pair>>): string {
+  const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+  const stuck = two.ends.map((e, i) => !G.turnEnds(...e, i ? pivotEnd : pivotFirst));
+  const stays = (i: 0 | 1) => {
+    const [a, b] = two.ends[i];
+    const end = i ? pivotEnd : pivotFirst;
+    const pre = i ? "pivot" : "pivot1";
+    const at = (n: G.Node) => `${fmt(n.x)}, ${fmt(n.y)}${n.locked ? " (locked)" : ""}`;
+    return `<div class="fields">${cap(two.names[i])} line turns about its <div class="group"><button type="button" data-a="${pre}-start" class="${end ? "" : "on"}" title="${at(a)}">start</button><button type="button" data-a="${pre}-end" class="${end ? "on" : ""}" title="${at(b)}">end</button></div></div>`;
+  };
+  const use = (i: 0 | 1) => {
+    const turns = i ? 0 : 1;
+    const why = stuck[turns]
+      ? `The ${two.names[turns]} line is locked at both ends, so it cannot turn`
+      : `Turn the ${two.names[turns]} line to the ${two.names[i]} line's angle`;
+    return `<button type="button" data-a="same:${i ? "second" : "first"}" title="${why}" ${stuck[turns] ? "disabled" : ""}>Use ${two.names[i]}'s angle</button>`;
+  };
+  const order: (0 | 1)[] = two.names[0] === "left" || two.names[0] === "upper" ? [0, 1] : [1, 0];
+  const both = stuck[0] || stuck[1];
+  let out = `<div><b>Two lines</b> · ${two.ends.some((e) => !G.isLine(...e)) ? "curves are measured end to end" : "shift-click a line to change the pair"}</div>`;
+  out += stays(order[0] as 0 | 1) + stays(order[1] as 0 | 1);
+  out += `<div class="fields"><div class="group">${use(order[0] as 0 | 1)}${use(order[1] as 0 | 1)}<button type="button" data-a="same:average" title="${both ? "A line locked at both ends cannot turn" : "Turn both lines to the angle halfway between them"}" ${both ? "disabled" : ""}>Average</button></div></div>`;
+  out += `<div class="fields"><label title="For two sides that lean opposite ways, as in A or V: the same means the same lean about the upright"><input type="checkbox" data-k="mirrored" ${mirrored ? "checked" : ""}/>Mirrored</label><button type="button" data-a="use-ref" title="Take the ${two.names[1]} line's angle as the reference angle">Use as reference</button></div>`;
+  if (both) out += `<div class="note">The ${two.names[stuck[0] ? 0 : 1]} line is locked at both ends: unlock one end to turn it.</div>`;
+  out += `<div class="fields">End points ${lockButtons()}</div>`;
+  return out + alignRow();
 }
 
 function selectionHtml(): string {
   const d = doc();
+  const two = pair();
+  if (two) return pairHtml(two);
   if (sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
     const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
     const line = G.isLine(a, b);
@@ -503,8 +606,19 @@ function selectionHtml(): string {
     out += `<div class="fields"><button type="button" data-a="del" ${n.locked ? "disabled" : ""}>Delete point</button>${lockButtons()}${n.locked ? '<span class="note">Locked: only its handles move.</span>' : ""}</div>`;
     return out;
   }
-  if (sel.nodes.length > 1)
-    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button>${lockButtons()}</div>${alignRow()}`;
+  if (sel.nodes.length > 1) {
+    let out = `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button>${lockButtons()}</div>`;
+    const loose = looseNodes();
+    if (loose.length === 2) {
+      const [a, b] = loose as [G.Node, G.Node];
+      const g = G.gap(a, b);
+      const held = b.locked
+        ? 'readonly title="The point selected last is locked: unlock it to move it"'
+        : 'title="From the first selected point to the one selected last; typing moves the last one"';
+      out += `<div class="fields">${numField("gap-x", "Across", fmt(g.across, 2), held)}${numField("gap-y", "Down", fmt(g.down, 2), held)}</div>`;
+    }
+    return out + alignRow();
+  }
   return `<div class="note">Click a point, a handle or a line${d.strokes.length ? "" : " (this glyph is empty: use the Pen or paste a path)"}. Drag across empty space to select several points.</div>`;
 }
 
@@ -1241,14 +1355,20 @@ svg.addEventListener("pointerdown", (e) => {
       active = hit.ref.s;
     } else {
       const c = contourAt(hit.ref);
-      sel = {
-        nodes: [
-          { s: hit.ref.s, c: hit.ref.c, n: hit.ref.i },
-          { s: hit.ref.s, c: hit.ref.c, n: (hit.ref.i + 1) % c.nodes.length },
-        ],
-        seg: hit.ref,
-        handle: null,
-      };
+      const ends = (r: SegRef): Ref[] => [
+        { s: r.s, c: r.c, n: r.i },
+        { s: r.s, c: r.c, n: (r.i + 1) % contourAt(r).nodes.length },
+      ];
+      const before = sel.seg;
+      const second = e.shiftKey && before && !(before.s === hit.ref.s && before.c === hit.ref.c && before.i === hit.ref.i);
+      sel = { nodes: ends(hit.ref), seg: hit.ref, handle: null };
+      if (second && before) {
+        const heights = font.guides.map((g) => g.y);
+        sel.first = before;
+        sel.nodes = [...ends(before), ...sel.nodes.filter((r) => !ends(before).some((q) => sameRef(q, r)))];
+        pivotFirst = G.endStaysByDefault(contourAt(before), before.i, heights);
+        pivotEnd = G.endStaysByDefault(c, hit.ref.i, heights);
+      }
       grab = { ...(c.nodes[hit.ref.i] as G.Node) };
       active = hit.ref.s;
     }
@@ -1546,7 +1666,23 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
     input.blur();
     return renderInspector();
   }
+  if (k === "mirrored") {
+    mirrored = (input as HTMLInputElement).checked;
+    renderCanvas();
+    return renderInspector();
+  }
   if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
+  if (k === "gap-x" || k === "gap-y") {
+    const [a, b] = looseNodes();
+    if (!a || !b || sel.nodes.length !== 2) return renderInspector();
+    if (b.locked) {
+      setStatus(LOCKED);
+      return renderInspector();
+    }
+    G.moveNode(b, k === "gap-x" ? a.x + v - b.x : 0, k === "gap-y" ? a.y + v - b.y : 0);
+    pushUndo(before);
+    return touch();
+  }
   if ((k === "x" || k === "y") && one?.locked) return renderInspector();
   if (k === "keep-even" && one) {
     if ((input as HTMLInputElement).checked) {
@@ -1618,6 +1754,10 @@ function action(a: string) {
     const tag = pickedTag();
     return tag ? choose(tag.name, a === "ver:confirm") : undefined;
   }
+  if (a === "pivot1-start" || a === "pivot1-end") {
+    pivotFirst = a === "pivot1-end";
+    return renderInspector();
+  }
   if (a === "pivot-start" || a === "pivot-end") {
     pivotEnd = a === "pivot-end";
     return renderInspector();
@@ -1659,6 +1799,22 @@ function action(a: string) {
   else if (a === "add-mid" && sel.seg) {
     const n = G.insertNode(contourAt(sel.seg), sel.seg.i, 0.5);
     sel = { nodes: [{ s: sel.seg.s, c: sel.seg.c, n }], seg: null, handle: null };
+  } else if (name === "same") {
+    const two = pair();
+    if (!two) return;
+    const now = two.ends.map((e) => G.lineAngle(...e)) as [number, number];
+    const want = G.sameAngles(...now, index as "first" | "second" | "average", mirrored);
+    const lines: [G.Node, G.Node][] = [];
+    const angles: number[] = [];
+    for (const i of [0, 1] as const) {
+      if (Math.abs(G.angleBetween(now[i], want[i])) < 1e-9) continue;
+      const ends = G.turnEnds(...two.ends[i], i ? pivotEnd : pivotFirst);
+      if (!ends) return setStatus(`Both ends of the ${two.names[i]} line are locked: unlock one to turn it.`);
+      lines.push(ends);
+      angles.push(want[i]);
+    }
+    if (!lines.length) return setStatus("The two lines already have the same angle.");
+    if (!G.turnLines(lines, angles)) return setStatus("Both lines would move the same point: change which end of one of them stays.");
   } else if (a === "apply-ref" && reference && sel.handle) {
     const n = nodeAt(sel.handle);
     G.moveHandle(n, sel.handle.which, G.rotateTo(n, n[sel.handle.which] as G.Pt, reference.angle));

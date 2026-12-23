@@ -431,6 +431,87 @@ export function nearestSegment(
   return best;
 }
 
+/** The nearest point (not handle) of several shapes, each drawn moved by (dx, dy), within `reach` of a place. */
+export function nearestNode(
+  shapes: { contours: Contour[]; dx: number; dy: number }[],
+  p: Pt,
+  reach: number,
+): { shape: number; contour: number; node: number; dist: number } | null {
+  let best: { shape: number; contour: number; node: number; dist: number } | null = null;
+  shapes.forEach((s, shape) => {
+    s.contours.forEach((c, contour) => {
+      c.nodes.forEach((n, node) => {
+        const d = Math.hypot(n.x + s.dx - p.x, n.y + s.dy - p.y);
+        if (d <= reach && (!best || d < best.dist)) best = { shape, contour, node, dist: d };
+      });
+    });
+  });
+  return best;
+}
+
+/** From one point to another: straight distance, across (x), down (y, as on screen) and the angle of the line between them. */
+export function gap(a: Pt, b: Pt): { distance: number; across: number; down: number; angle: number } {
+  return { distance: dist(a, b), across: b.x - a.x, down: b.y - a.y, angle: lineAngle(a, b) };
+}
+
+const halfTurn = (deg: number) => {
+  const r = ((deg % 180) + 180) % 180;
+  return Math.abs(r - 180) < 1e-9 ? 0 : r;
+};
+/** The same lean on the other side of the upright: 70 becomes 110. */
+export const mirrorAngle = (deg: number) => halfTurn(180 - deg);
+
+/** How far the second line is from being the same as the first: parallel, or mirrored about the upright. */
+export function angleGap(first: number, second: number, mirrored = false): number {
+  return angleBetween(first, mirrored ? mirrorAngle(second) : second);
+}
+
+/**
+ * The angles two lines take to become the same: the first's, the second's, or halfway between by the shorter turn.
+ * Mirrored, "the same" means the same lean on opposite sides of the upright, as the two sides of an A.
+ */
+export function sameAngles(first: number, second: number, how: "first" | "second" | "average", mirrored = false): [number, number] {
+  const seen = mirrored ? mirrorAngle(second) : second;
+  const to = halfTurn(how === "first" ? first : how === "second" ? seen : first + angleBetween(first, seen) / 2);
+  return [to, mirrored ? mirrorAngle(to) : to];
+}
+
+/** The ends of a line as [the one that stays, the one that moves] when it is turned. A locked end stays; null when both are locked. */
+export function turnEnds(a: Node, b: Node, endStays: boolean): [Node, Node] | null {
+  const [stays, moves] = endStays ? [b, a] : [a, b];
+  if (!moves.locked) return [stays, moves];
+  return stays.locked ? null : [moves, stays];
+}
+
+/**
+ * True when the end of a segment is the better one to keep still while the line turns: it joins another segment or sits
+ * on one of the given heights (a guide, the baseline), and the start does neither.
+ */
+export function endStaysByDefault(c: Contour, si: number, heights: number[]): boolean {
+  const [a, b] = segmentNodes(c, si);
+  const on = (n: Node) => heights.some((y) => Math.abs(n.y - y) < 0.5);
+  const startHeld = c.closed || si > 0 || on(a);
+  const endHeld = c.closed || si < segmentCount(c) - 1 || on(b);
+  return endHeld && !startHeld;
+}
+
+/**
+ * Turn lines, each given as [the end that stays, the end that moves], to their angles, keeping their lengths.
+ * False, and nothing moves, when two of them would move the same point.
+ */
+export function turnLines(lines: [Node, Node][], angles: number[]): boolean {
+  if (lines.some(([, m], i) => lines.some(([, other], j) => j > i && other === m))) return false;
+  const order = lines
+    .map((_, i) => i)
+    .sort((i, j) => Number(lines.some(([s]) => s === lines[j]?.[1])) - Number(lines.some(([s]) => s === lines[i]?.[1])));
+  for (const i of order) {
+    const [stays, moves] = lines[i] as [Node, Node];
+    const to = rotateTo(stays, moves, angles[i] as number);
+    moveNode(moves, to.x - moves.x, to.y - moves.y);
+  }
+  return true;
+}
+
 /** Turn the line pivot→end to a line angle, keeping its length and the way it points (never flipping it over). */
 export function rotateTo(pivot: Pt, end: Pt, deg: number): Pt {
   const len = dist(pivot, end);
