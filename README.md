@@ -48,7 +48,7 @@ In the font's own repository, in one folder named `moji-editor`, as plain JSON t
 ```
 <your font's repository>/
   moji-editor/
-    font.json                       what the font is: name, font files, guide heights, preview text
+    font.json                       what the font is: name, font files, guide heights, preview text, what is shown
     guides.json                     the guides people added, with their lock state
     glyphs/<codepoint, hex>-<weight>.json     one saved glyph, e.g. glyphs/0026-Regular.json
     centre-lines.json               only for a font drawn from centre lines (see below)
@@ -62,7 +62,7 @@ Which place is in use is worked out on every request, and the note under the cha
 - **This editor's `edits/<font id>/`** when that folder has files from an earlier version of the editor and the repository has no `moji-editor` folder yet. Nothing changes for such a font until its folder appears; from the next request after that the editor reads and writes the folder only. `node scripts/move-to-font-folder.ts <font id>` says what it would copy; with `--write` it builds the folder beside its place, renames it into place in one step, and copies anything saved in the old place meanwhile. It never changes `edits/`, and run again it only compares the two places. `--with-centre-lines` adds `centre-lines.json`.
 - **This editor's own copy** (`data/overlay/<font id>/`) for a font marked `"readOnly": true` in the list: the repository is only read, and what you change lies over it.
 
-Only what belongs to one screen stays in the browser: zoom and pan, the rulers switch, which other-weight view is on.
+Whatever you set while working on a font goes with the font, in `font.json`: the preview text, the ghost characters and their ink rule, and what is shown (`view`: ghosts behind or beside, the other weight over or beside, the rulers, the stroked shape, the built outline, your guides, Bold before the height fit). Someone who opens the repository finds the font as you left it. Only what belongs to one screen stays in the browser: zoom and pan, and which side-bar tab is open. Snap is a way of working, not a setting: it is on at every start.
 
 ### Add this folder to your font's repository
 

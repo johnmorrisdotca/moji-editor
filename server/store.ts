@@ -23,6 +23,16 @@ const CAPS = { fontJson: 256_000, guides: 256_000, glyph: 4_000_000, centreLines
 /** A height the font itself names. `line` marks a height of the centre line, which a fitted view draws where the build puts it. */
 export type InkAlign = "left" | "centre" | "right";
 export type FontGuide = { y: number; label: string; line?: boolean };
+/** What is shown while working on a font: kept with the font, so the next person finds it as it was left. */
+export type FontView = {
+  ghosts?: "behind" | "beside";
+  other?: "" | "over" | "beside";
+  rulers?: boolean;
+  shape?: boolean;
+  built?: boolean;
+  guides?: boolean;
+  raw?: boolean;
+};
 export type OwnGuide = { id: string; axis: "x" | "y"; at: number; label: string; locked: boolean; glyph: string | null };
 export type FontJson = {
   format?: string;
@@ -32,6 +42,7 @@ export type FontJson = {
   preview?: string;
   references?: string;
   ghostInk?: InkAlign;
+  view?: FontView;
   licence?: string;
   centreLines?: string;
   adapter?: { script: string; python?: string; env?: Record<string, string> };
@@ -58,6 +69,7 @@ export type Font = {
   preview: string;
   references: string;
   ghostInk: InkAlign;
+  view: FontView;
   licence: string;
   theme: Record<string, string>;
   centreLines: string | null;
@@ -116,6 +128,16 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
   if (raw.ghostInk !== undefined) {
     if (raw.ghostInk === "left" || raw.ghostInk === "centre" || raw.ghostInk === "right") font.ghostInk = raw.ghostInk;
     else bad("ghostInk");
+  }
+  if (raw.view !== undefined) {
+    const v = isRecord(raw.view) ? raw.view : {};
+    const view: FontView = {};
+    if (v.ghosts === "behind" || v.ghosts === "beside") view.ghosts = v.ghosts;
+    if (v.other === "" || v.other === "over" || v.other === "beside") view.other = v.other;
+    for (const k of ["rulers", "shape", "built", "guides", "raw"] as const)
+      if (Object.hasOwn(v, k) && typeof v[k] === "boolean") view[k] = v[k] as boolean;
+    if (!isRecord(raw.view) || Object.keys(view).length !== Object.keys(v).length) bad("some of view");
+    font.view = view;
   }
   if (raw.weights !== undefined) {
     const entries = isRecord(raw.weights) ? Object.entries(raw.weights) : [];
@@ -416,6 +438,7 @@ export function resolveFont(entry: Entry, places: Places): Font {
       if (over.preview !== undefined) source.preview = over.preview;
       if (over.references !== undefined) source.references = over.references;
       if (over.ghostInk !== undefined) source.ghostInk = over.ghostInk;
+      if (over.view !== undefined) source.view = over.view;
     } catch {
       problems.push("the editor's own copy of this font's settings could not be read");
     }
@@ -450,6 +473,7 @@ export function resolveFont(entry: Entry, places: Places): Font {
     preview: source.preview ?? "",
     references: source.references ?? "",
     ghostInk: source.ghostInk ?? "left",
+    view: source.view ?? {},
     licence: source.licence ?? "",
     theme: source.theme ?? {},
     centreLines: lines && existsSync(lines) && statSync(lines).size <= CAPS.centreLines ? lines : null,
@@ -573,6 +597,7 @@ export function fontJsonOf(font: Font): FontJson {
     preview: font.preview,
     references: font.references,
     ...(font.ghostInk !== "left" ? { ghostInk: font.ghostInk } : {}),
+    ...(Object.keys(font.view).length ? { view: font.view } : {}),
     ...(font.licence ? { licence: font.licence } : {}),
     ...(font.adapter
       ? {
@@ -589,7 +614,9 @@ export function fontJsonOf(font: Font): FontJson {
 
 /** Keep the preview text, the reference characters and the ghost rule with the font: in its folder, or in the editor's own copy. */
 export function writeSettings(font: Font, places: Places, body: unknown): void {
-  const next = cleanFontJson(isRecord(body) ? { preview: body.preview, references: body.references, ghostInk: body.ghostInk } : {}).font;
+  const next = cleanFontJson(
+    isRecord(body) ? { preview: body.preview, references: body.references, ghostInk: body.ghostInk, view: body.view } : {},
+  ).font;
   const store = storeOf(font, places);
   mkdirSync(store.dir, { recursive: true });
   const file = join(store.dir, "font.json");

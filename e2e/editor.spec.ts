@@ -2162,7 +2162,12 @@ test("a read-only font is never written to: what is changed is kept in the edito
   await expect
     .poll(() => Object.keys(files(mine)))
     .toEqual(["font.json", "glyphs/0026-Bold.json", "glyphs/0026-Regular.json", "guides.json"]);
-  expect(JSON.parse(readFileSync(join(mine, "font.json"), "utf8"))).toEqual({ preview: "HAM", references: "8PR", ghostInk: "left" });
+  expect(JSON.parse(readFileSync(join(mine, "font.json"), "utf8"))).toEqual({
+    preview: "HAM",
+    references: "8PR",
+    ghostInk: "left",
+    view: { ghosts: "beside", other: "", rulers: true, shape: true, built: false, guides: true, raw: false },
+  });
   expect(
     JSON.parse(readFileSync(join(mine, "guides.json"), "utf8")).guides.map((g: { at: number; locked: boolean }) => [g.at, g.locked]),
   ).toEqual([
@@ -2578,5 +2583,66 @@ test("a font comes in from a git address as a copy that is only read, and any ad
   await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
   expect(files(copy)).toEqual(before);
   expect(existsSync(join(overlay, "guides.json"))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("what is shown is kept with the font, so another browser finds the same switches; the browser's own notes of before move over", async ({
+  page,
+  browser,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const view = () => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8")).view;
+  const on = (p: Page, id: string) => p.locator(id).evaluate((e) => e.classList.contains("on"));
+  await openAmpersand(page);
+  expect(view()).toBeUndefined();
+  expect(await on(page, "#ghost-beside")).toBe(true);
+  expect(await on(page, "#view-fill")).toBe(true);
+
+  await page.locator("#ghost-behind").click();
+  await page.locator("#other").getByRole("button", { name: "Over" }).click();
+  await page.locator("#view-fill").click();
+  await page.locator("#view-built").click();
+  await tab(page, "Guides");
+  await page.locator("#guides-show").click();
+  await page.locator("#right details summary").click();
+  await page.locator("#view-rulers").click();
+  await page.locator("#raw-view").click();
+  await expect.poll(view).toEqual({ ghosts: "behind", other: "over", rulers: false, shape: false, built: true, guides: false, raw: true });
+  expect(Object.keys(await page.evaluate(() => ({ ...localStorage }))).filter((k) => /other|rulers/.test(k))).toEqual([]);
+
+  const another = await browser.newContext();
+  const second = await another.newPage();
+  await second.goto("/#sample-lines/Regular/0026");
+  await expect(second.locator("#glyph-title")).toContainText("U+0026");
+  expect(await on(second, "#ghost-behind")).toBe(true);
+  expect(await on(second, "#ghost-beside")).toBe(false);
+  await expect(second.locator("#other button.on")).toHaveText("Over");
+  expect(await on(second, "#view-fill")).toBe(false);
+  expect(await on(second, "#view-built")).toBe(true);
+  expect(await on(second, "#guides-show")).toBe(false);
+  expect(await on(second, "#view-rulers")).toBe(false);
+  expect(await on(second, "#raw-view")).toBe(true);
+  await expect(second.locator("#canvas .ruler")).toHaveCount(0);
+  await second.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(second.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  expect(await on(second, "#view-fill")).toBe(true);
+  expect(await on(second, "#view-rulers")).toBe(true);
+  await another.close();
+
+  resetFixture();
+  await page.evaluate(() => {
+    localStorage.setItem("moji-other-sample-lines", "beside");
+    localStorage.setItem("moji-rulers", "off");
+  });
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await expect(page.locator("#other button.on")).toHaveText("Beside");
+  expect(await on(page, "#view-rulers")).toBe(false);
+  await expect.poll(view).toMatchObject({ other: "beside", rulers: false, shape: true });
+  expect(await page.evaluate(() => [localStorage.getItem("moji-other-sample-lines"), localStorage.getItem("moji-rulers")])).toEqual([
+    null,
+    null,
+  ]);
   expect(errors).toEqual([]);
 });

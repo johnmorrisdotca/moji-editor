@@ -33,6 +33,15 @@ type FontDetail = {
   preview: string;
   ghosts: string;
   ghostInk: G.InkAlign;
+  view: {
+    ghosts?: "behind" | "beside";
+    other?: "" | "over" | "beside";
+    rulers?: boolean;
+    shape?: boolean;
+    built?: boolean;
+    guides?: boolean;
+    raw?: boolean;
+  };
   licence: string;
   git: string;
   store: Store;
@@ -90,7 +99,7 @@ type Fit = { sy: number; ty: number };
  */
 let fits: Record<string, Fit> = {};
 let rawView = false;
-let showRulers = localStorage.getItem("moji-rulers") !== "off";
+let showRulers = true;
 const PANELS = ["selection", "glyph", "versions", "ghosts", "guides"];
 let panel = PANELS.includes(localStorage.getItem("moji-panel") ?? "") ? (localStorage.getItem("moji-panel") as string) : "selection";
 /** A guide a person added. `glyph` names the one glyph it belongs to, or is null for every glyph of the font. */
@@ -402,8 +411,10 @@ async function loadGuides(id: string) {
 }
 
 let settingsTimer = 0;
+/** The preview text shown for a font that has none of its own; it is not saved as the font's. */
+const PREVIEW = "ABC abc 123";
 let settingsDue = false;
-/** The preview text, the ghost characters and the ghost rule go with the font, a moment after the last change. */
+/** The preview text, the ghost characters, the ghost rule and what is shown go with the font, a moment after the last change. */
 function saveSettings() {
   settingsDue = true;
   clearTimeout(settingsTimer);
@@ -414,7 +425,12 @@ function sendSettings() {
   clearTimeout(settingsTimer);
   if (!settingsDue) return;
   settingsDue = false;
-  const body = JSON.stringify({ preview: $<HTMLInputElement>("preview-text").value, references: ghostText, ghostInk: ghostAlign });
+  const body = JSON.stringify({
+    preview: font.preview || $<HTMLInputElement>("preview-text").value !== PREVIEW ? $<HTMLInputElement>("preview-text").value : "",
+    references: ghostText,
+    ghostInk: ghostAlign,
+    view: { ghosts: ghostMode, other: otherMode, rulers: showRulers, shape: showFill, built: showBuilt, guides: showGuides, raw: rawView },
+  });
   send("PUT", `/api/settings/${font.id}`, body).catch((e: Error) => {
     setStatus(`Could not save the font's settings: ${e.message}`);
   });
@@ -424,6 +440,7 @@ function addGuide(axis: "x" | "y", at: number): OwnGuide {
   const g = { id: `g${Date.now().toString(36)}${ownGuides.length}`, axis, at, label: "", locked: false, glyph: null };
   ownGuides.push(g);
   guideSel = g.id;
+  if (!showGuides) saveSettings();
   showGuides = true;
   return g;
 }
@@ -1592,8 +1609,7 @@ async function copyToOther() {
 
 function setOther(mode: typeof otherMode) {
   otherMode = mode;
-  if (mode) localStorage.setItem(`moji-other-${font.id}`, mode);
-  else localStorage.removeItem(`moji-other-${font.id}`);
+  saveSettings();
   if (!handView) fitView();
   renderCanvas();
   renderChrome();
@@ -1750,14 +1766,28 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     }
     localStorage.removeItem(`moji-ghost-align-${id}`);
   }
+  ghostMode = font.view.ghosts ?? "beside";
+  otherMode = font.view.other ?? "";
+  showRulers = font.view.rulers ?? true;
+  showFill = font.view.shape ?? true;
+  showBuilt = font.mode === "skeleton" && (font.view.built ?? false);
+  showGuides = font.view.guides ?? true;
+  rawView = font.view.raw ?? false;
   const other = localStorage.getItem(`moji-other-${id}`);
-  otherMode = other === "over" || other === "beside" ? other : "";
+  const rulers = localStorage.getItem("moji-rulers");
+  if (other || rulers) {
+    if (font.view.other === undefined && (other === "over" || other === "beside")) otherMode = other;
+    if (font.view.rulers === undefined && rulers === "off") showRulers = false;
+    saveSettings();
+    localStorage.removeItem(`moji-other-${id}`);
+    localStorage.removeItem("moji-rulers");
+  }
   differs.clear();
   histories.clear();
   undoStack = [];
   redoStack = [];
   $<HTMLInputElement>("ghosts").value = ghostText;
-  $<HTMLInputElement>("preview-text").value = font.preview || "ABC abc 123";
+  $<HTMLInputElement>("preview-text").value = font.preview || PREVIEW;
   filter = "All";
   reference = null;
   renderGrid();
@@ -2301,6 +2331,7 @@ window.addEventListener("keydown", (e) => {
     }
   } else if (k === "f") {
     showFill = !showFill;
+    saveSettings();
     renderAll();
   } else if (k === "b") toggleBuilt();
   else if (k === "s") {
@@ -2334,6 +2365,7 @@ window.addEventListener("keyup", (e) => {
 
 function toggleBuilt() {
   showBuilt = !showBuilt;
+  saveSettings();
   if (showBuilt) ensureOutlines(weight, [key]).then(renderCanvas);
   renderAll();
 }
@@ -2439,6 +2471,7 @@ function action(a: string) {
   const one = sel.nodes.length === 1 ? (sel.nodes[0] as Ref) : null;
   if (a === "ghost-behind" || a === "ghost-beside") {
     ghostMode = a === "ghost-behind" ? "behind" : "beside";
+    saveSettings();
     if (!handView) fitView();
     renderCanvas();
     return renderChrome();
@@ -2504,6 +2537,7 @@ function action(a: string) {
   }
   if (a === "guides-show") {
     showGuides = !showGuides;
+    saveSettings();
     return guidesChanged();
   }
   if (a === "guide-lock" || a === "guide-scope" || a === "guide-delete") {
@@ -2516,12 +2550,13 @@ function action(a: string) {
   }
   if (a === "rulers") {
     showRulers = !showRulers;
-    localStorage.setItem("moji-rulers", showRulers ? "on" : "off");
+    saveSettings();
     renderCanvas();
     return renderChrome();
   }
   if (a === "raw-view") {
     rawView = !rawView;
+    saveSettings();
     settle();
     remember();
     return renderAll();
@@ -2738,6 +2773,7 @@ $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 $("view-fill").addEventListener("click", () => {
   showFill = !showFill;
+  saveSettings();
   renderAll();
 });
 $("view-built").addEventListener("click", toggleBuilt);

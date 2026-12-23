@@ -125,6 +125,18 @@ describe("font.json", () => {
     expect(cleanFontJson([1, 2]).problems).toEqual(["font.json is not an object"]);
     expect(cleanFontJson({ ghostInk: "right" }).font).toEqual({ ghostInk: "right" });
   });
+
+  it("keeps the view switches it knows, with the values they can have, and nothing else", () => {
+    const good = { ghosts: "behind", other: "over", rulers: false, shape: false, built: true, guides: false, raw: true };
+    expect(cleanFontJson({ view: good })).toEqual({ font: { view: good }, problems: [] });
+    expect(cleanFontJson({ view: { other: "" } })).toEqual({ font: { view: { other: "" } }, problems: [] });
+    expect(
+      cleanFontJson({
+        view: { ghosts: "sideways", other: 1, rulers: "off", shape: null, zoom: 9, __proto__: { built: true }, guides: true },
+      }),
+    ).toEqual({ font: { view: { guides: true } }, problems: ["font.json: some of view was ignored"] });
+    expect(cleanFontJson({ view: "all of it" })).toEqual({ font: { view: {} }, problems: ["font.json: some of view was ignored"] });
+  });
 });
 
 describe("the list of fonts", () => {
@@ -360,6 +372,7 @@ describe("guides and versions through the folder", () => {
       preview: "new",
       references: "8P",
       ghostInk: "right",
+      view: { ghosts: "behind", rulers: false, zoom: 4 },
       name: "Not Taken",
       weights: { Regular: "/etc/hosts" },
     });
@@ -368,7 +381,9 @@ describe("guides and versions through the folder", () => {
       preview: "new",
       references: "8P",
       ghostInk: "right",
+      view: { ghosts: "behind", rulers: false },
     });
+    expect(font().view).toEqual({ ghosts: "behind", rulers: false });
   });
 });
 
