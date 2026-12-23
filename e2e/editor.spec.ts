@@ -2718,9 +2718,19 @@ test("a draft whose font drawing has changed says so on the canvas, and can be k
     await expect.poll(() => saved().keptOver?.[0]?.d).toContain("M700 660");
     expect(saved().strokes[0].d).toBe(draft);
     expect(saved().original[0].d).toBe(AMP);
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect.poll(() => saved().chosen).toBe("v1");
+    const listed = JSON.parse(
+      execFileSync("node", ["scripts/confirmed.ts", "sample-lines", "--json"], { env: { ...process.env, ...ENV }, encoding: "utf8" }),
+    );
+    expect(listed[0].original[0].d).toContain("M700 660");
     await page.reload();
     await expect(page.locator("#status")).toContainText("Edited");
     await expect(notice).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => saved().strokes[0].d).not.toBe(draft);
+    const moved = saved().strokes[0].d;
 
     redraw("M690 670");
     await page.reload();
@@ -2732,7 +2742,10 @@ test("a draft whose font drawing has changed says so on the canvas, and can be k
     await expect.poll(() => saved().strokes[0].d).toMatch(/^M690 670 /);
     expect(saved().original[0].d).toMatch(/^M690 670 /);
     expect(saved().keptOver).toBeUndefined();
-    expect(saved().tags).toMatchObject([{ name: "draft before font change", strokes: [{ d: draft }] }]);
+    expect(saved().tags).toMatchObject([
+      { name: "v1", strokes: [{ d: draft }] },
+      { name: "draft before font change", strokes: [{ d: moved }] },
+    ]);
     await tab(page, "Versions");
     await expect(page.locator("#versions")).toContainText("draft before font change");
     await page.reload();

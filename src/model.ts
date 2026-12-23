@@ -184,6 +184,9 @@ export function glyphState(files: (EditFile | undefined)[]): GlyphState {
   return present.every((f, i) => chosen[i] && sameShape(f, chosen[i])) ? "confirmed" : "changed";
 }
 
+/** The font's lines as this file last knew them: the ones the draft was kept over when there are such, else where it began. */
+const fontHad = (f: EditFile) => (Array.isArray(f.keptOver) ? f.keptOver : f.original);
+
 /** What the font's own session needs to apply a confirmed glyph: the chosen tag's lines, and the lines they replace. */
 export function confirmedGlyphs(files: EditFile[]) {
   return files
@@ -202,7 +205,7 @@ export function confirmedGlyphs(files: EditFile[]) {
         strokes: tag.strokes.map(({ locked: _, even: __, ...s }) => s),
         sides: tag.sides,
         advance: tag.advance,
-        original: f.original,
+        original: fontHad(f),
       };
     })
     .sort((a, b) => a.codepoint.localeCompare(b.codepoint) || b.weight.localeCompare(a.weight));
@@ -445,8 +448,8 @@ export function unconfirmedWeights(
   return weights.flatMap((weight) => {
     const f = files.find((x) => x?.weight === weight);
     if (f && chosenTag(f)) return [];
-    const same =
-      f && f.original.length === f.strokes.length && f.original.every((o, i) => o.d === f.strokes[i]?.d && o.width === f.strokes[i]?.width);
+    const had = f && fontHad(f);
+    const same = had && had.length === f.strokes.length && had.every((o, i) => o.d === f.strokes[i]?.d && o.width === f.strokes[i]?.width);
     return [{ weight, draft: !f ? ("none" as const) : same ? ("same as font" as const) : ("differs" as const) }];
   });
 }

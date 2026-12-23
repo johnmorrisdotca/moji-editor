@@ -483,6 +483,14 @@ describe("a draft whose font drawing has changed", () => {
     expect(draftOutdated({ ...file, mode: "outline" }, docFromOutline("", 0))).toBe(false);
   });
 
+  it("is listed for the font with the newer lines it was kept over, which are the ones to replace", () => {
+    const tags = [{ name: "v1", at: "now", ...docToVersion(draft) }];
+    const kept = { ...docToEdit(draft, was, meta, "later", { tags, chosen: "v1" }), keptOver: linesOf(now) };
+    expect(confirmedGlyphs([kept])[0]?.original).toEqual(linesOf(now));
+    expect(confirmedGlyphs([{ ...kept, keptOver: undefined }])[0]?.original).toEqual(linesOf(was));
+    expect(confirmedGlyphs([{ ...kept, keptOver: 7 as never }])[0]?.original).toEqual(linesOf(was));
+  });
+
   it("is not stopped by a keptOver that is not a list", () => {
     expect(draftOutdated({ ...file, keptOver: "all" as never }, now)).toBe(true);
   });
