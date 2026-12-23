@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  alignNodes,
   type Contour,
   cloneContours,
   deleteNode,
@@ -191,6 +192,64 @@ describe("point edits", () => {
     expect(onCurve).toMatchObject({ contour: 0, segment: 2 });
     expect(onCurve?.t).toBeCloseTo(0.5, 1);
     expect(nearestOnContours([], { x: 0, y: 0 })).toBeNull();
+  });
+});
+
+describe("alignNodes", () => {
+  const loop = () => {
+    const c = parsePath(AMP);
+    return [node(c[0] as Contour, 1), node(c[1] as Contour, 0), node(c[0] as Contour, 3)];
+  };
+
+  it("levels points at the top, the middle or the bottom of their bounds", () => {
+    const want = { top: 219, middle: 251.5, bottom: 284 } as const;
+    for (const how of ["top", "middle", "bottom"] as const) {
+      const nodes = loop();
+      alignNodes(nodes, how);
+      expect(nodes.map((n) => n.y)).toEqual([want[how], want[how], want[how]]);
+      expect(nodes.map((n) => n.x)).toEqual([202, 203, 450]);
+    }
+  });
+
+  it("lines points up at the left, the centre or the right", () => {
+    const want = { left: 202, centre: 326, right: 450 } as const;
+    for (const how of ["left", "centre", "right"] as const) {
+      const nodes = loop();
+      alignNodes(nodes, how);
+      expect(nodes.map((n) => n.x)).toEqual([want[how], want[how], want[how]]);
+      expect(nodes.map((n) => n.y)).toEqual([278, 284, 219]);
+    }
+  });
+
+  it("moves each point's handles with it, so curves keep their shape", () => {
+    const [a, b] = loop() as [Node, Node, Node];
+    alignNodes([a, b], "middle");
+    expect(a).toMatchObject({ x: 202, y: 281, out: { x: 76, y: 185 } });
+    expect(b).toMatchObject({ x: 203, y: 281, out: { x: -37, y: 338 } });
+    alignNodes([a, b], "right");
+    expect(a).toMatchObject({ x: 203, y: 281, out: { x: 77, y: 185 } });
+    expect(b.out).toEqual({ x: -37, y: 338 });
+  });
+
+  it("lands on a whole unit when asked to", () => {
+    const c = first("M0 223 L100 226 L200 226.4");
+    alignNodes([node(c, 0), node(c, 1)], "middle");
+    expect(node(c, 0).y).toBe(224.5);
+    alignNodes([node(c, 0), node(c, 2)], "middle", true);
+    expect([node(c, 0).y, node(c, 2).y]).toEqual([225, 225]);
+    const e = first("M0 223.2 L100 226.6");
+    alignNodes(e.nodes, "bottom", true);
+    expect(e.nodes.map((n) => n.y)).toEqual([227, 227]);
+    const d = first("M0.4 0 L10.4 50");
+    alignNodes(d.nodes, "left", true);
+    expect(d.nodes.map((n) => n.x)).toEqual([0, 0]);
+  });
+
+  it("leaves one point alone", () => {
+    const c = first("M5 5 L9 9");
+    alignNodes([node(c, 0)], "bottom", true);
+    alignNodes([], "top");
+    expect(serialisePath([c])).toBe("M5 5 L9 9");
   });
 });
 

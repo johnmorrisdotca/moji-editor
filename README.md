@@ -20,7 +20,7 @@ Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to
 - **Top bar:** font, weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, the outline from the built font file, snapping), zoom.
 - **Left:** every character of the font. Click one to open it. A red dot marks a glyph with a saved edit. Type a character or `U+0026` in the box to jump.
 - **Canvas:** the glyph with its guides (cap height, baseline, bar and round centre lines, left edge and advance). Drag points and handles; drag a line to move it; double-click a line to add a point, a point to switch corner and smooth. The keys are listed at the bottom of the window.
-- **Right:** type coordinates, a line's angle and length, a handle's angle and length; turn a line straight or curved; set each line's stroke width and where it is cut flat; copy a path out or paste one in.
+- **Right:** type coordinates, a line's angle and length, a handle's angle and length; turn a line straight or curved; set each line's stroke width and where it is cut flat; copy a path out or paste one in With two or more points selected, the Align buttons give them the same height (Top, Middle, Bottom) or the same X (Left, Centre, Right); their handles move with them.
 - **Reference angle:** click a line of a ghost glyph (or select a line and press "Use selected"), then select a line or handle and press "Apply". Angles are as seen on screen: 0° is level, 90° is upright, always 0 to 180, and applying one never flips a line over.
 - **Ghost glyphs:** other glyphs of the same font shown faintly behind or beside the one being edited.
 - **Bottom:** a line of preview text in every weight, drawn with the edits.

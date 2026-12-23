@@ -317,6 +317,18 @@ function numField(k: string, label: string, value: number | string, attrs = ""):
   return `<label>${label}<input type="number" step="any" data-k="${k}" value="${value}" ${attrs}/></label>`;
 }
 
+function alignRow(): string {
+  const names: [G.Alignment, string, string][] = [
+    ["top", "Top", "Give the selected points the height of the highest one"],
+    ["middle", "Middle", "Give the selected points the height halfway between the highest and the lowest"],
+    ["bottom", "Bottom", "Give the selected points the height of the lowest one"],
+    ["left", "Left", "Put the selected points under the leftmost one"],
+    ["centre", "Centre", "Put the selected points halfway between the leftmost and the rightmost"],
+    ["right", "Right", "Put the selected points under the rightmost one"],
+  ];
+  return `<div class="fields">Align<div class="group tight">${names.map(([how, label, title]) => `<button type="button" data-a="align:${how}" title="${title}">${label}</button>`).join("")}</div></div>`;
+}
+
 function selectionHtml(): string {
   const d = doc();
   if (sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
@@ -332,6 +344,7 @@ function selectionHtml(): string {
     out += `<div class="fields">Typing moves the <div class="group"><button type="button" data-a="pivot-start" class="${pivotEnd ? "" : "on"}">end point</button><button type="button" data-a="pivot-end" class="${pivotEnd ? "on" : ""}">start point</button></div></div>`;
     out += `<div class="fields"><button type="button" data-a="line" ${line ? "disabled" : ""}>Make straight</button><button type="button" data-a="curve" ${line ? "" : "disabled"}>Make curved</button><button type="button" data-a="add-mid">Add a point</button></div>`;
     out += `<div class="note">0° is level, 90° is upright; angles run 0 to 180.</div>`;
+    out += alignRow();
     return out;
   }
   if (sel.nodes.length === 1) {
@@ -347,7 +360,7 @@ function selectionHtml(): string {
     return out;
   }
   if (sel.nodes.length > 1)
-    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button></div>`;
+    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button></div>${alignRow()}`;
   return `<div class="note">Click a point, a handle or a line${d.strokes.length ? "" : " (this glyph is empty: use the Pen or paste a path)"}. Drag across empty space to select several points.</div>`;
 }
 
@@ -822,7 +835,7 @@ svg.addEventListener("pointerdown", (e) => {
   }
   if (tool === "pen") return penDown(p, e);
   const hit = hitTest(p);
-  const twice = e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
+  const twice = !e.shiftKey && e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
   lastDown = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
   if (twice && hit && (hit.type === "node" || hit.type === "seg")) return doubleClick(hit);
   if (!hit) {
@@ -1181,7 +1194,8 @@ function action(a: string) {
   }
   const before = snapshot();
   if (a === "del") return deleteSelected();
-  if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
+  if (name === "align" && sel.nodes.length > 1) G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
+  else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
   else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
   else if (a === "add-mid" && sel.seg) {

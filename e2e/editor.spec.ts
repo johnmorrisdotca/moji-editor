@@ -203,3 +203,50 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
   expect(existsSync(join(EDITS, "asanova", "0026-Regular.json"))).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test("line up two selected points, handles and all, in one undo step", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  await expect(page.locator('[data-a="align:middle"]')).toHaveCount(0);
+
+  await clickOn(page, 202, 278);
+  await expect(page.locator('[data-a="align:middle"]')).toHaveCount(0);
+  const second = await client(page, 203, 284);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(second.x, second.y);
+  await page.keyboard.up("Shift");
+  await expect(page.locator("#sel")).toContainText("2 points");
+  await expect(page.locator("#sel").getByRole("button")).toHaveText([
+    "Delete points",
+    "Top",
+    "Middle",
+    "Bottom",
+    "Left",
+    "Centre",
+    "Right",
+  ]);
+  await shot(page, "13-align-two-points.png");
+
+  await page.getByRole("button", { name: "Middle" }).click();
+  expect(await path(page)).toBe("M707 653 L202 281 C76 185 155 49 307 49 Q450 49 450 219 M203 281 C-37 338 8 650 270 650 Q524 650 652 330");
+  const [a, b] = parsePath(await path(page));
+  expect(a?.nodes[1]?.y).toBe(b?.nodes[0]?.y);
+  await expect(page.locator("#status")).toContainText("Saved");
+  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Bold.json"), "utf8"));
+  expect(saved.strokes[0].d).toContain("L202 281 C76 185");
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toBe(AMP);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+  await clickOn(page, 202, 278);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(second.x, second.y);
+  await page.keyboard.up("Shift");
+  await page.getByRole("button", { name: "Right", exact: true }).click();
+  expect(await path(page)).toContain("L203 278 C77 182 155 49 307 49");
+  await page.getByRole("button", { name: "Top", exact: true }).click();
+  expect(await path(page)).toContain("M203 278 C-37 335");
+  expect(errors).toEqual([]);
+});

@@ -89,6 +89,9 @@ textarea {
   display: inline-flex;
   gap: 2px;
 }
+.group.tight button {
+  padding: 3px 5px;
+}
 .row {
   display: flex;
   gap: 6px;

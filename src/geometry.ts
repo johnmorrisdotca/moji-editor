@@ -418,6 +418,23 @@ export function moveNode(n: Node, dx: number, dy: number): void {
   if (n.out) n.out = { x: n.out.x + dx, y: n.out.y + dy };
 }
 
+export type Alignment = "top" | "middle" | "bottom" | "left" | "centre" | "right";
+
+/**
+ * Line points up on one side of their own bounds, or on its middle. Handles move with their points.
+ * Top is the smallest y, as seen on screen. With whole set, the shared value is a whole unit.
+ */
+export function alignNodes(nodes: Node[], how: Alignment, whole = false): void {
+  if (nodes.length < 2) return;
+  const axis = how === "left" || how === "centre" || how === "right" ? "x" : "y";
+  const values = nodes.map((n) => n[axis]);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  let to = how === "top" || how === "left" ? low : how === "bottom" || how === "right" ? high : (low + high) / 2;
+  if (whole) to = Math.round(to);
+  for (const n of nodes) moveNode(n, axis === "x" ? to - n.x : 0, axis === "y" ? to - n.y : 0);
+}
+
 /** Put a handle somewhere. On a smooth point the opposite handle turns to stay in line and keeps its length. */
 export function moveHandle(n: Node, which: "in" | "out", to: Pt): void {
   n[which] = { x: to.x, y: to.y };
