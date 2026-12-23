@@ -1,5 +1,6 @@
 export type Pt = { x: number; y: number };
-export type Node = { x: number; y: number; in: Pt | null; out: Pt | null; smooth: boolean };
+/** A locked point keeps its place; its handles can still be moved. */
+export type Node = { x: number; y: number; in: Pt | null; out: Pt | null; smooth: boolean; locked?: boolean };
 export type Contour = { nodes: Node[]; closed: boolean };
 export type Matrix = [number, number, number, number, number, number];
 export type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -183,7 +184,14 @@ export function serialisePath(contours: Contour[], digits = 2): string {
 export function cloneContours(contours: Contour[]): Contour[] {
   return contours.map((c) => ({
     closed: c.closed,
-    nodes: c.nodes.map((n) => ({ x: n.x, y: n.y, in: n.in && { ...n.in }, out: n.out && { ...n.out }, smooth: n.smooth })),
+    nodes: c.nodes.map((n) => ({
+      x: n.x,
+      y: n.y,
+      in: n.in && { ...n.in },
+      out: n.out && { ...n.out },
+      smooth: n.smooth,
+      ...(n.locked ? { locked: true } : {}),
+    })),
   }));
 }
 
@@ -374,6 +382,7 @@ export function transformContours(contours: Contour[], m: Matrix): Contour[] {
       in: n.in && applyMatrix(m, n.in),
       out: n.out && applyMatrix(m, n.out),
       smooth: n.smooth,
+      ...(n.locked ? { locked: true } : {}),
     })),
   }));
 }
@@ -381,8 +390,10 @@ export function transformContours(contours: Contour[], m: Matrix): Contour[] {
 export function roundContours(contours: Contour[]): void {
   for (const c of contours)
     for (const n of c.nodes) {
-      n.x = Math.round(n.x);
-      n.y = Math.round(n.y);
+      if (!n.locked) {
+        n.x = Math.round(n.x);
+        n.y = Math.round(n.y);
+      }
       if (n.in) n.in = { x: Math.round(n.in.x), y: Math.round(n.in.y) };
       if (n.out) n.out = { x: Math.round(n.out.x), y: Math.round(n.out.y) };
     }
@@ -411,7 +422,9 @@ export function setLength(pivot: Pt, end: Pt, length: number): Pt {
   return { x: pivot.x + ((end.x - pivot.x) * length) / len, y: pivot.y + ((end.y - pivot.y) * length) / len };
 }
 
+/** Move a point and its handles together. A locked point stays where it is. */
 export function moveNode(n: Node, dx: number, dy: number): void {
+  if (n.locked) return;
   n.x += dx;
   n.y += dy;
   if (n.in) n.in = { x: n.in.x + dx, y: n.in.y + dy };
@@ -423,16 +436,43 @@ export type Alignment = "top" | "middle" | "bottom" | "left" | "centre" | "right
 /**
  * Line points up on one side of their own bounds, or on its middle. Handles move with their points.
  * Top is the smallest y, as seen on screen. With whole set, the shared value is a whole unit.
+ * Locked points stay put and the others line up with them: the bounds are then those of the locked points alone.
  */
 export function alignNodes(nodes: Node[], how: Alignment, whole = false): void {
   if (nodes.length < 2) return;
   const axis = how === "left" || how === "centre" || how === "right" ? "x" : "y";
-  const values = nodes.map((n) => n[axis]);
+  const fixed = nodes.filter((n) => n.locked);
+  const values = (fixed.length ? fixed : nodes).map((n) => n[axis]);
   const low = Math.min(...values);
   const high = Math.max(...values);
   let to = how === "top" || how === "left" ? low : how === "bottom" || how === "right" ? high : (low + high) / 2;
-  if (whole) to = Math.round(to);
+  if (whole && !fixed.length) to = Math.round(to);
   for (const n of nodes) moveNode(n, axis === "x" ? to - n.x : 0, axis === "y" ? to - n.y : 0);
+}
+
+export function setLocked(nodes: Node[], locked: boolean): void {
+  for (const n of nodes) {
+    if (locked) n.locked = true;
+    else delete n.locked;
+  }
+}
+
+/** Lock the points of new contours that sit exactly where a locked point of the old ones sat. */
+export function carryLocks(from: Contour[], to: Contour[]): void {
+  const held = new Set<string>();
+  for (const c of from) for (const n of c.nodes) if (n.locked) held.add(`${n.x},${n.y}`);
+  if (held.size) for (const c of to) for (const n of c.nodes) if (held.has(`${n.x},${n.y}`)) n.locked = true;
+}
+
+/** Where the locked points are, as [contour, point] pairs. */
+export function lockedIndexes(contours: Contour[]): [number, number][] {
+  const out: [number, number][] = [];
+  contours.forEach((c, ci) => {
+    c.nodes.forEach((n, ni) => {
+      if (n.locked) out.push([ci, ni]);
+    });
+  });
+  return out;
 }
 
 /** Put a handle somewhere. On a smooth point the opposite handle turns to stay in line and keeps its length. */

@@ -3,6 +3,7 @@ import {
   type Contour,
   cloneContours,
   invertMatrix,
+  lockedIndexes,
   type Matrix,
   parsePath,
   serialisePath,
@@ -19,6 +20,7 @@ export type StrokeData = {
   width: number;
   trim: [number, number] | null;
   m: Matrix | null;
+  locked?: [number, number][];
 };
 
 export type GlyphData = {
@@ -32,7 +34,7 @@ export type GlyphData = {
   fitY?: [number, number];
 };
 
-export type Stroke = Omit<StrokeData, "d"> & { contours: Contour[] };
+export type Stroke = Omit<StrokeData, "d" | "locked"> & { contours: Contour[] };
 export type Doc = { mode: "skeleton" | "outline"; strokes: Stroke[]; sides: [number, number]; advance: number | null };
 
 export type EditFile = {
@@ -52,7 +54,12 @@ export type EditFile = {
 };
 
 export function strokeFromData(s: StrokeData): Stroke {
-  return { contours: parsePath(s.d), weight: s.weight, gain: s.gain, width: s.width, trim: s.trim, m: s.m };
+  const contours = parsePath(s.d);
+  for (const [ci, ni] of s.locked ?? []) {
+    const n = contours[ci]?.nodes[ni];
+    if (n) n.locked = true;
+  }
+  return { contours, weight: s.weight, gain: s.gain, width: s.width, trim: s.trim, m: s.m };
 }
 
 export function docFromGlyph(g: GlyphData): Doc {
@@ -105,6 +112,7 @@ export function docToEdit(
       weight: s.weight,
       gain: s.gain,
       trim: s.trim,
+      ...(lockedIndexes(s.contours).length ? { locked: lockedIndexes(s.contours) } : {}),
       ...(s.m ? { matrix: s.m, sourceD: serialisePath(transformContours(s.contours, invertMatrix(s.m))) } : {}),
     })),
     sides: doc.sides,

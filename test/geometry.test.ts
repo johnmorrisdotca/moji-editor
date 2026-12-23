@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   alignNodes,
   type Contour,
+  carryLocks,
   cloneContours,
   deleteNode,
   insertNode,
   invertMatrix,
   lineAngle,
+  lockedIndexes,
   moveHandle,
   moveNode,
   type Node,
@@ -21,6 +23,7 @@ import {
   segmentToLine,
   serialisePath,
   setLength,
+  setLocked,
   setSmooth,
   strokeBounds,
   transformContours,
@@ -250,6 +253,97 @@ describe("alignNodes", () => {
     alignNodes([node(c, 0)], "bottom", true);
     alignNodes([], "top");
     expect(serialisePath([c])).toBe("M5 5 L9 9");
+  });
+});
+
+describe("locked points", () => {
+  it("stay where they are when moved, nudged or rounded", () => {
+    const c = first("M0.4 0.4 C0.4 50.4 50 100 100 100 L200 0");
+    setLocked([node(c, 0)], true);
+    moveNode(node(c, 0), 10, 10);
+    moveNode(node(c, 1), 10, 10);
+    expect(node(c, 0)).toMatchObject({ x: 0.4, y: 0.4, out: { x: 0.4, y: 50.4 }, locked: true });
+    expect(node(c, 1)).toMatchObject({ x: 110, y: 110, in: { x: 60, y: 110 } });
+    roundContours([c]);
+    expect(node(c, 0)).toMatchObject({ x: 0.4, y: 0.4, out: { x: 0, y: 50 } });
+    setLocked([node(c, 0)], false);
+    expect("locked" in node(c, 0)).toBe(false);
+    moveNode(node(c, 0), 10, 10);
+    expect(node(c, 0)).toMatchObject({ x: 10.4, y: 10.4 });
+  });
+
+  it("can still have their handles moved and be made smooth or a corner", () => {
+    const c = first("M0 0 C0 50 50 100 100 100 C150 100 200 50 200 0");
+    const n = node(c, 1);
+    setLocked([n], true);
+    moveHandle(n, "out", { x: 100, y: 160 });
+    expect(n).toMatchObject({ x: 100, y: 100, out: { x: 100, y: 160 } });
+    expect(n.in?.y).toBeCloseTo(50);
+    const corner = first("M0 0 L100 100 L200 0");
+    setLocked([node(corner, 1)], true);
+    setSmooth(corner, 1, true);
+    expect(node(corner, 1)).toMatchObject({ x: 100, y: 100, smooth: true, locked: true });
+    expect(node(corner, 1).out).not.toBeNull();
+  });
+
+  it("do not move when aligned: the other points line up with them", () => {
+    const c = first("M0 223 L100 227 L200 240");
+    setLocked([node(c, 1)], true);
+    for (const how of ["top", "middle", "bottom"] as const) {
+      const copy = cloneContours([c])[0] as Contour;
+      alignNodes(copy.nodes, how, true);
+      expect(copy.nodes.map((n) => n.y)).toEqual([227, 227, 227]);
+      expect(copy.nodes.map((n) => n.x)).toEqual([0, 100, 200]);
+    }
+    setLocked([node(c, 2)], true);
+    alignNodes(c.nodes, "middle", true);
+    expect(c.nodes.map((n) => n.y)).toEqual([233.5, 227, 240]);
+    alignNodes(c.nodes, "left");
+    expect(c.nodes.map((n) => n.x)).toEqual([100, 100, 200]);
+  });
+
+  it("keep their lock when neighbours are added or deleted, and through copies", () => {
+    const c = first("M0 0 L100 0 L200 0 L300 0");
+    setLocked([node(c, 2)], true);
+    insertNode(c, 0, 0.5);
+    expect(c.nodes.map((n) => Boolean(n.locked))).toEqual([false, false, false, true, false]);
+    deleteNode(c, 1);
+    deleteNode(c, 0);
+    expect(c.nodes.map((n) => [n.x, Boolean(n.locked)])).toEqual([
+      [100, false],
+      [200, true],
+      [300, false],
+    ]);
+    expect(lockedIndexes([c])).toEqual([[0, 1]]);
+    expect(lockedIndexes(cloneContours([c]))).toEqual([[0, 1]]);
+    expect(lockedIndexes(transformContours([c], [1, 0, 0, -1, 0, 700]))).toEqual([[0, 1]]);
+    reverseContour(c);
+    expect(lockedIndexes([c])).toEqual([[0, 1]]);
+    expect(c.nodes[1]?.x).toBe(200);
+  });
+
+  it("never change the path that is written", () => {
+    const c = parsePath(AMP);
+    setLocked([node(c[0] as Contour, 1), node(c[1] as Contour, 0)], true);
+    expect(serialisePath(c)).toBe(AMP);
+    expect(lockedIndexes(c)).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
+  });
+
+  it("carry over to a retyped path where a point is in the same place", () => {
+    const old = parsePath("M0 0 L100 50 L200 0");
+    setLocked([node(old[0] as Contour, 1)], true);
+    const typed = parsePath("M0 10 L100 50 L200 10 M100 50 L5 5");
+    carryLocks(old, typed);
+    expect(lockedIndexes(typed)).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
+    const none = parsePath("M0 0 L1 1");
+    carryLocks(parsePath("M0 0 L1 1"), none);
+    expect(lockedIndexes(none)).toEqual([]);
   });
 });
 

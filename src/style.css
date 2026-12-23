@@ -248,6 +248,10 @@ h2 {
 #right input[type="number"] {
   width: 66px;
 }
+#right input:read-only {
+  background: #f3f2ec;
+  color: #5b6670;
+}
 #right input.narrow {
   width: 52px;
 }
@@ -446,6 +450,18 @@ dialog {
 #canvas .pt.sel {
   fill: var(--red);
   stroke: var(--red);
+}
+#canvas .pt.lock {
+  fill: #e89b00;
+  stroke: var(--ink);
+}
+#canvas .pt.lock.sel {
+  stroke: var(--red);
+  stroke-width: 3;
+}
+#canvas .shackle {
+  stroke: #e89b00;
+  stroke-width: 2.5;
 }
 #canvas .marquee {
   stroke: var(--blue);

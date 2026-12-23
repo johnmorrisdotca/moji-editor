@@ -219,6 +219,7 @@ test("line up two selected points, handles and all, in one undo step", async ({ 
   await expect(page.locator("#sel")).toContainText("2 points");
   await expect(page.locator("#sel").getByRole("button")).toHaveText([
     "Delete points",
+    "Lock",
     "Top",
     "Middle",
     "Bottom",
@@ -248,6 +249,102 @@ test("line up two selected points, handles and all, in one undo step", async ({ 
   expect(await path(page)).toContain("L203 278 C77 182 155 49 307 49");
   await page.getByRole("button", { name: "Top", exact: true }).click();
   expect(await path(page)).toContain("M203 278 C-37 335");
+  expect(errors).toEqual([]);
+});
+
+test("a locked point keeps its place while its handles and its neighbours move", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const locks = page.locator("#canvas .pt.lock");
+  const shiftClick = async (x: number, y: number) => {
+    const p = await client(page, x, y);
+    await page.keyboard.down("Shift");
+    await page.mouse.click(p.x, p.y);
+    await page.keyboard.up("Shift");
+  };
+
+  await clickOn(page, 202, 278);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(locks).toHaveCount(1);
+  await expect(page.locator('[data-k="x"]')).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("button", { name: "Delete point" })).toBeDisabled();
+  expect(await path(page)).toBe(AMP);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(locks).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(locks).toHaveCount(1);
+
+  await clickOn(page, 202, 278);
+  await shiftClick(203, 284);
+  await expect(page.locator("#sel")).toContainText("2 points");
+  await expect(page.locator("#sel").getByRole("button")).toHaveText([
+    "Delete points",
+    "Lock",
+    "Unlock",
+    "Top",
+    "Middle",
+    "Bottom",
+    "Left",
+    "Centre",
+    "Right",
+  ]);
+  await dragOn(page, [203, 284], [223, 294]);
+  expect(await path(page)).toBe("M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M223 294 C-17 351 8 650 270 650 Q524 650 652 330");
+  await shot(page, "15-locked-point.png");
+
+  await page.getByRole("button", { name: "Top", exact: true }).click();
+  expect(await path(page)).toContain("L202 278 C76 182");
+  expect(await path(page)).toContain("M223 278 C-17 335");
+  await page.keyboard.press("ArrowDown");
+  expect(await path(page)).toContain("L202 278 C76 182");
+  expect(await path(page)).toContain("M223 279 C-17 336");
+  await page.keyboard.press("Backspace");
+  await expect(locks).toHaveCount(1);
+  expect(await path(page)).toContain("L202 278 C76 182");
+  expect(await path(page)).not.toContain("M223 279");
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toContain("M223 279 C-17 336");
+
+  await dragOn(page, [76, 182], [60, 170]);
+  expect(await path(page)).toContain("L202 278 C60 170 155 49 307 49");
+
+  await clickOn(page, 202, 278);
+  await dragOn(page, [202, 278], [240, 240]);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Backspace");
+  expect(await path(page)).toContain("L202 278 C60 170 155 49 307 49");
+  await expect(page.locator("#status")).toContainText("Locked points stay");
+
+  await clickOn(page, 454.5, 465.5);
+  await expect(page.locator("#sel")).toContainText("one locked");
+  await page.locator('[data-k="seg-a"]').fill("140");
+  await page.locator('[data-k="seg-a"]').press("Enter");
+  const leg = parsePath(await path(page))[0]?.nodes ?? [];
+  expect(leg[1]).toMatchObject({ x: 202, y: 278 });
+  expect(lineAngle(leg[0] as { x: number; y: number }, leg[1] as { x: number; y: number })).toBeCloseTo(140, 1);
+  await page.getByRole("button", { name: "Undo" }).click();
+
+  await expect(page.locator("#status")).toContainText("Saved");
+  for (const w of ["Regular", "Bold"]) {
+    const saved = JSON.parse(readFileSync(join(EDITS, "asanova", `0026-${w}.json`), "utf8"));
+    expect(saved.strokes[0].locked).toEqual([[0, 1]]);
+    expect(saved.strokes[0].d).toBe(await path(page));
+  }
+
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await expect(locks).toHaveCount(1);
+  await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
+  await expect(locks).toHaveCount(1);
+
+  await clickOn(page, 202, 278);
+  await page.keyboard.press("l");
+  await expect(locks).toHaveCount(0);
+  await dragOn(page, [202, 278], [210, 270]);
+  expect(await path(page)).toContain("L210 270 C68 162 155 49 307 49");
+  await expect(page.locator("#status")).toContainText("Saved");
+  expect("locked" in JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8")).strokes[0]).toBe(false);
   expect(errors).toEqual([]);
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePath, serialisePath } from "../src/geometry.ts";
+import { lockedIndexes, type Node, parsePath, serialisePath, setLocked } from "../src/geometry.ts";
 import {
   boldFit,
   boldGain,
@@ -104,6 +104,40 @@ describe("glyph documents", () => {
     expect(file.strokes[0]?.matrix).toEqual([1, 0, 0, -1, 0, 700]);
     expect(file.strokes[0]?.sourceD).toBe("M36 758 L282 151 C327 38 462 38 507 151 L753 758");
     expect(docFromEdit(file).strokes[0]?.m).toEqual([1, 0, 0, -1, 0, 700]);
+  });
+});
+
+describe("locked points in a document", () => {
+  it("are kept in the edit file beside a path that does not change", () => {
+    const original = docFromGlyph(glyph(AMP, 105));
+    const doc = cloneDoc(original);
+    setLocked([doc.strokes[0]?.contours[0]?.nodes[1] as Node, doc.strokes[0]?.contours[1]?.nodes[0] as Node], true);
+    const file = docToEdit(doc, original, meta, "now");
+    expect(file.strokes[0]?.d).toBe(AMP);
+    expect(file.strokes[0]?.locked).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
+    const back = docFromEdit(JSON.parse(JSON.stringify(file)));
+    expect(back).toEqual(doc);
+    expect(back.strokes[0]?.contours[0]?.nodes[1]?.locked).toBe(true);
+    expect("locked" in (docToEdit(original, original, meta, "now").strokes[0] ?? {})).toBe(false);
+  });
+
+  it("reads a file written before locks existed, and one whose lock points nowhere", () => {
+    const file = docToEdit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 105)), meta, "now");
+    expect(lockedIndexes(docFromEdit(file).strokes[0]?.contours ?? [])).toEqual([]);
+    const odd = { ...file, strokes: [{ ...file.strokes[0], locked: [[9, 9]] }] } as typeof file;
+    expect(lockedIndexes(docFromEdit(odd).strokes[0]?.contours ?? [])).toEqual([]);
+  });
+
+  it("go to the other weight with the lines", () => {
+    const r = docFromGlyph(glyph(AMP, 105));
+    const b = docFromGlyph(glyph(AMP, 130));
+    setLocked([r.strokes[0]?.contours[0]?.nodes[1] as Node], true);
+    copyLines(r, b, true);
+    expect(lockedIndexes(b.strokes[0]?.contours ?? [])).toEqual([[0, 1]]);
+    expect(sameLines(r, docFromGlyph(glyph(AMP, 130)))).toBe(true);
   });
 });
 

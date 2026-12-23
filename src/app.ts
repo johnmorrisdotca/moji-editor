@@ -26,7 +26,7 @@ type Target =
   | { type: "ghost"; label: string; a: G.Pt; b: G.Pt };
 type Drag =
   | { kind: "pan"; cx: number; cy: number; vx: number; vy: number }
-  | { kind: "nodes"; start: G.Pt; grab: G.Pt; base: [G.Node, G.Node][]; before: string; moved: boolean }
+  | { kind: "nodes"; start: G.Pt; grab: G.Pt; base: [G.Node, G.Node][]; before: string; moved: boolean; twice: Target | null }
   | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean }
   | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
   | { kind: "pen"; ref: Ref; cx: number; cy: number };
@@ -263,9 +263,12 @@ function renderCanvas() {
             const hs = sel.handle && sameRef(sel.handle, ref) && sel.handle.which === which;
             handles += `<line class="hl" x1="${n.x}" y1="${n.y}" x2="${h.x}" y2="${h.y}"/><circle class="h${hs ? " sel" : ""}" cx="${h.x}" cy="${h.y}" r="${r * 0.85}"/>`;
           }
+        const cls = `pt${isSel ? " sel" : ""}${n.locked ? " lock" : ""}`;
+        if (n.locked)
+          points += `<path class="shackle" d="M${n.x - r * 0.6} ${n.y - r}v${-r * 0.8}a${r * 0.6} ${r * 0.6} 0 0 1 ${r * 1.2} 0v${r * 0.8}"/>`;
         points += n.smooth
-          ? `<circle class="pt${isSel ? " sel" : ""}" cx="${n.x}" cy="${n.y}" r="${r * 1.15}"/>`
-          : `<rect class="pt${isSel ? " sel" : ""}" x="${n.x - r}" y="${n.y - r}" width="${2 * r}" height="${2 * r}"/>`;
+          ? `<circle class="${cls}" cx="${n.x}" cy="${n.y}" r="${r * 1.15}"/>`
+          : `<rect class="${cls}" x="${n.x - r}" y="${n.y - r}" width="${2 * r}" height="${2 * r}"/>`;
       });
     });
   });
@@ -334,6 +337,25 @@ function alignRow(): string {
   return `<div class="fields">Align<div class="group tight">${names.map(([how, label, title]) => `<button type="button" data-a="align:${how}" title="${title}">${label}</button>`).join("")}</div></div>`;
 }
 
+function lockButtons(): string {
+  const nodes = sel.nodes.map(nodeAt);
+  const locked = nodes.filter((n) => n.locked).length;
+  const lock = `<button type="button" data-a="lock" title="Keep the selected points where they are; their handles can still be moved (L)">Lock</button>`;
+  const unlock = `<button type="button" data-a="unlock" title="Let the selected points move again (L)">Unlock</button>`;
+  return `${locked < nodes.length ? lock : ""}${locked ? unlock : ""}`;
+}
+
+/** The two ends of the selected line as [the one that stays, the one that moves]; a locked end is the one that stays. */
+function segmentEnds(): [G.Node, G.Node] | null {
+  if (!sel.seg) return null;
+  const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+  const [pivot, moving] = pivotEnd ? [b, a] : [a, b];
+  if (!moving.locked) return [pivot, moving];
+  if (!pivot.locked) return [moving, pivot];
+  setStatus("Both ends of this line are locked: unlock one to turn or resize it.");
+  return null;
+}
+
 function selectionHtml(): string {
   const d = doc();
   if (sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
@@ -349,23 +371,25 @@ function selectionHtml(): string {
     out += `<div class="fields">Typing moves the <div class="group"><button type="button" data-a="pivot-start" class="${pivotEnd ? "" : "on"}">end point</button><button type="button" data-a="pivot-end" class="${pivotEnd ? "on" : ""}">start point</button></div></div>`;
     out += `<div class="fields"><button type="button" data-a="line" ${line ? "disabled" : ""}>Make straight</button><button type="button" data-a="curve" ${line ? "" : "disabled"}>Make curved</button><button type="button" data-a="add-mid">Add a point</button></div>`;
     out += `<div class="note">0° is level, 90° is upright; angles run 0 to 180.</div>`;
+    out += `<div class="fields">End points${a.locked || b.locked ? ` (${a.locked && b.locked ? "both" : "one"} locked)` : ""} ${lockButtons()}</div>`;
     out += alignRow();
     return out;
   }
   if (sel.nodes.length === 1) {
     const n = nodeAt(sel.nodes[0] as Ref);
     if (!n) return "";
-    let out = `<div class="fields">${numField("x", "X", fmt(n.x, 2))}${numField("y", "Y", fmt(n.y, 2))}<div class="group"><button type="button" data-a="corner" class="${n.smooth ? "" : "on"}">Corner</button><button type="button" data-a="smooth" class="${n.smooth ? "on" : ""}">Smooth</button></div></div>`;
+    const held = n.locked ? 'readonly title="Locked: unlock the point to move it"' : "";
+    let out = `<div class="fields">${numField("x", "X", fmt(n.x, 2), held)}${numField("y", "Y", fmt(n.y, 2), held)}<div class="group"><button type="button" data-a="corner" class="${n.smooth ? "" : "on"}">Corner</button><button type="button" data-a="smooth" class="${n.smooth ? "on" : ""}">Smooth</button></div></div>`;
     for (const which of ["in", "out"] as const) {
       const h = n[which];
       if (!h) continue;
       out += `<div class="fields"><b>${which === "in" ? "Handle in" : "Handle out"}</b>${numField(`${which}-a`, "Angle °", fmt(G.lineAngle(n, h), 2))}${numField(`${which}-l`, "Length", fmt(G.dist(n, h), 2))}</div>`;
     }
-    out += `<div class="fields"><button type="button" data-a="del">Delete point</button></div>`;
+    out += `<div class="fields"><button type="button" data-a="del" ${n.locked ? "disabled" : ""}>Delete point</button>${lockButtons()}${n.locked ? '<span class="note">Locked: only its handles move.</span>' : ""}</div>`;
     return out;
   }
   if (sel.nodes.length > 1)
-    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button></div>${alignRow()}`;
+    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button>${lockButtons()}</div>${alignRow()}`;
   return `<div class="note">Click a point, a handle or a line${d.strokes.length ? "" : " (this glyph is empty: use the Pen or paste a path)"}. Drag across empty space to select several points.</div>`;
 }
 
@@ -840,8 +864,7 @@ svg.addEventListener("pointerdown", (e) => {
   if (tool === "pen") return penDown(p, e);
   const hit = hitTest(p);
   const twice = !e.shiftKey && e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
-  lastDown = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
-  if (twice && hit && (hit.type === "node" || hit.type === "seg")) return doubleClick(hit);
+  lastDown = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
   if (!hit) {
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
@@ -878,11 +901,19 @@ svg.addEventListener("pointerdown", (e) => {
       active = hit.ref.s;
     }
     const base = sel.nodes.map((r): [G.Node, G.Node] => [nodeAt(r), structuredClone(nodeAt(r))]);
-    drag = { kind: "nodes", start: p, grab, base, before: snapshot(), moved: false };
+    drag = { kind: "nodes", start: p, grab, base, before: snapshot(), moved: false, twice: twice ? hit : null };
   }
   renderCanvas();
   renderInspector();
 });
+
+window.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!svg.contains(e.target as Node)) lastDown.t = 0;
+  },
+  true,
+);
 
 svg.addEventListener("pointermove", (e) => {
   if (!docs[weight]) return;
@@ -900,6 +931,8 @@ svg.addEventListener("pointermove", (e) => {
     let dx = p.x - drag.start.x;
     let dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) < 3 * unit()) return;
+    drag.twice = null;
+    if (drag.base.every(([n]) => n.locked)) return setStatus(LOCKED);
     if (e.shiftKey) {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0;
       else dx = 0;
@@ -957,6 +990,8 @@ svg.addEventListener("pointerup", () => {
     sel = { nodes: found, seg: null, handle: null };
   } else if ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved) {
     pushUndo(dr.before);
+  } else if (dr.kind === "nodes" && dr.twice) {
+    doubleClick(dr.twice);
   }
   renderCanvas();
   renderInspector();
@@ -987,13 +1022,17 @@ svg.addEventListener("gesturechange", (e) => {
   if (pinchWidth && g.scale > 0) zoom(pinchWidth / g.scale / view.w, toDesign(g));
 });
 
+const LOCKED = "Locked points stay where they are: select them and press Unlock (L) to move or delete them.";
+
 function deleteSelected() {
-  if (!sel.nodes.length) return;
+  const free = sel.nodes.filter((r) => !nodeAt(r).locked);
+  if (free.length < sel.nodes.length) setStatus(LOCKED);
+  if (!free.length) return;
   pushUndo();
   const d = doc();
-  const order = [...sel.nodes].sort((a, b) => b.s - a.s || b.c - a.c || b.n - a.n);
+  const order = free.sort((a, b) => b.s - a.s || b.c - a.c || b.n - a.n);
   for (const r of order) G.deleteNode(contourAt(r), r.n);
-  for (const s of d.strokes) s.contours = s.contours.filter((c) => c.nodes.length > 1);
+  for (const s of d.strokes) s.contours = s.contours.filter((c) => c.nodes.length > 1 || c.nodes.some((n) => n.locked));
   sel = { nodes: [], seg: null, handle: null };
   pen = null;
   touch();
@@ -1001,6 +1040,7 @@ function deleteSelected() {
 
 function nudge(dx: number, dy: number) {
   if (!sel.nodes.length) return;
+  if (!sel.handle && sel.nodes.every((r) => nodeAt(r).locked)) return setStatus(LOCKED);
   pushUndo();
   if (sel.handle) {
     const n = nodeAt(sel.handle);
@@ -1076,6 +1116,8 @@ window.addEventListener("keydown", (e) => {
   else if (k === "s") {
     snap = !snap;
     renderChrome();
+  } else if (k === "l") {
+    if (sel.nodes.length) action(sel.nodes.every((r) => nodeAt(r).locked) ? "unlock" : "lock");
   } else if (k === "w") {
     const i = font.weights.indexOf(weight);
     setWeight(font.weights[(i + 1) % font.weights.length] as string);
@@ -1124,14 +1166,16 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   const one = sel.nodes.length === 1 ? nodeAt(sel.nodes[0] as Ref) : null;
   if (k === "ghosts") return;
   if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
+  if ((k === "x" || k === "y") && one?.locked) return renderInspector();
   if ((k === "x" || k === "y") && one) G.moveNode(one, k === "x" ? v - one.x : 0, k === "y" ? v - one.y : 0);
   else if ((name === "in-a" || name === "out-a" || name === "in-l" || name === "out-l") && one) {
     const which = k.startsWith("in") ? "in" : "out";
     const h = one[which];
     if (h) G.moveHandle(one, which, k.endsWith("-a") ? G.rotateTo(one, h, v) : G.setLength(one, h, Math.max(0.01, v)));
   } else if ((k === "seg-a" || k === "seg-l") && sel.seg) {
-    const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
-    const [pivot, moving] = pivotEnd ? [b, a] : [a, b];
+    const ends = segmentEnds();
+    if (!ends) return renderInspector();
+    const [pivot, moving] = ends;
     const to = k === "seg-a" ? G.rotateTo(pivot, moving, v) : G.setLength(pivot, moving, v);
     G.moveNode(moving, to.x - moving.x, to.y - moving.y);
   } else if (k === "side-l") d.sides[0] = v;
@@ -1146,7 +1190,9 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   else if ((name === "t0" || name === "t1") && d.strokes[i]?.trim) (d.strokes[i].trim as [number, number])[name === "t0" ? 0 : 1] = v;
   else if (name === "d" && d.strokes[i]) {
     try {
-      d.strokes[i].contours = G.parsePath(input.value);
+      const typed = G.parsePath(input.value);
+      G.carryLocks(d.strokes[i].contours, typed);
+      d.strokes[i].contours = typed;
       sel = { nodes: [], seg: null, handle: null };
     } catch (err) {
       setStatus((err as Error).message);
@@ -1198,7 +1244,10 @@ function action(a: string) {
   }
   const before = snapshot();
   if (a === "del") return deleteSelected();
-  if (name === "align" && sel.nodes.length > 1) G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
+  if (name === "del-stroke" && d.strokes[i]?.contours.some((c) => c.nodes.some((n) => n.locked)))
+    return setStatus("This line has locked points: unlock them before deleting the line.");
+  if ((a === "lock" || a === "unlock") && sel.nodes.length) G.setLocked(sel.nodes.map(nodeAt), a === "lock");
+  else if (name === "align" && sel.nodes.length > 1) G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
   else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
   else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
@@ -1209,8 +1258,9 @@ function action(a: string) {
     const n = nodeAt(sel.handle);
     G.moveHandle(n, sel.handle.which, G.rotateTo(n, n[sel.handle.which] as G.Pt, reference.angle));
   } else if (a === "apply-ref" && reference && sel.seg) {
-    const [p, q] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
-    const [pivot, moving] = pivotEnd ? [q, p] : [p, q];
+    const ends = segmentEnds();
+    if (!ends) return;
+    const [pivot, moving] = ends;
     const to = G.rotateTo(pivot, moving, reference.angle);
     G.moveNode(moving, to.x - moving.x, to.y - moving.y);
   } else if (name === "del-stroke" && d.strokes[i]) {
