@@ -1,0 +1,205 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { lineAngle, parsePath } from "../src/geometry.ts";
+
+const EDITS = "test-results/edits";
+const SHOTS = process.env.FUDE_SHOTS ?? "test-results/shots";
+const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
+
+async function client(page: Page, x: number, y: number) {
+  return page.evaluate(
+    ([px, py]) => {
+      const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
+      const vb = svg.viewBox.baseVal;
+      const r = svg.getBoundingClientRect();
+      return { x: r.left + (((px as number) - vb.x) * r.width) / vb.width, y: r.top + (((py as number) - vb.y) * r.height) / vb.height };
+    },
+    [x, y],
+  );
+}
+
+async function dragOn(page: Page, from: [number, number], to: [number, number]) {
+  const a = await client(page, ...from);
+  const b = await client(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2);
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.up();
+}
+
+async function clickOn(page: Page, x: number, y: number, count = 1) {
+  const p = await client(page, x, y);
+  if (count === 2) await page.mouse.dblclick(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+}
+
+const path = (page: Page, i = 0) => page.locator(`[data-k="d:${i}"]`).inputValue();
+const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, name) });
+
+async function openAmpersand(page: Page) {
+  await page.goto("/#asanova/Regular/0041");
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
+  await page.getByRole("button", { name: "Asanova" }).click();
+  await page.locator('#grid .cell[title="U+0026"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await expect(page.locator("#glyph-title")).toContainText("Asanova Regular");
+}
+
+test.beforeAll(() => {
+  mkdirSync(SHOTS, { recursive: true });
+});
+
+test.beforeEach(() => {
+  rmSync(EDITS, { recursive: true, force: true });
+});
+
+test("edit the ampersand, save, reload, then open another font's outline", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  expect(await path(page)).toBe(AMP);
+  await expect(page.locator("#canvas path.ink")).toHaveCount(4);
+  await shot(page, "01-asanova-ampersand.png");
+
+  await dragOn(page, [707, 653], [720, 640]);
+  expect(await path(page)).toMatch(/^M720 640 L202 278 /);
+  await shot(page, "02-anchor-dragged.png");
+
+  await dragOn(page, [76, 182], [60, 170]);
+  expect(await path(page)).toContain("L202 278 C60 170 155 49 307 49");
+  await shot(page, "03-handle-dragged.png");
+
+  await clickOn(page, 461, 459);
+  await expect(page.locator("#sel")).toContainText("Straight line");
+  await page.locator('[data-k="seg-a"]').fill("140");
+  await page.locator('[data-k="seg-a"]').press("Enter");
+  const first = parsePath(await path(page))[0]?.nodes ?? [];
+  expect(first[0]).toMatchObject({ x: 720, y: 640 });
+  expect(lineAngle(first[0] as { x: number; y: number }, first[1] as { x: number; y: number })).toBeCloseTo(140, 1);
+  await expect(page.locator('[data-k="seg-a"]')).toHaveValue("140");
+  await shot(page, "04-angle-typed.png");
+  const edited = await path(page);
+
+  await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Asanova Bold");
+  expect(await path(page)).toBe(edited);
+  await expect(page.locator('[data-k="w:0"]')).toHaveValue("130");
+  await shot(page, "05-bold.png");
+
+  await expect(page.locator("#status")).toContainText("Saved");
+  await shot(page, "06-saved.png");
+  for (const w of ["Regular", "Bold"]) {
+    const file = join(EDITS, "asanova", `0026-${w}.json`);
+    expect(existsSync(file)).toBe(true);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    expect(saved.strokes[0].d).toBe(edited);
+    expect(saved.original[0].d).toBe(AMP);
+    expect(saved.strokes[0].width).toBe(w === "Bold" ? 130 : 105);
+    copyFileSync(file, join(SHOTS, `example-edit-0026-${w}.json`));
+  }
+
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("Asanova Bold");
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  expect(await path(page)).toBe(edited);
+  await expect(page.locator("#status")).toContainText("Edited");
+  await expect(page.locator('#grid .cell[title="U+0026"]')).toHaveClass(/edited/);
+  await shot(page, "07-reloaded-edit-restored.png");
+
+  await page.getByRole("button", { name: "Michroma JP" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Michroma JP Regular");
+  await page.locator('#grid .cell[title="U+0052"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0052");
+  await expect(page.locator("#strokes-title")).toHaveText("Outline");
+  const outline = await path(page);
+  expect(outline).toMatch(/^M[\d.-]+ [\d.-]+ .*Z$/);
+  const start = parsePath(outline)[0]?.nodes[0] as { x: number; y: number };
+  await dragOn(page, [start.x, start.y], [start.x + 60, start.y - 40]);
+  expect(await path(page)).toMatch(new RegExp(`^M${start.x + 60} ${start.y - 40} `));
+  await expect(page.locator("#status")).toContainText("Saved");
+  expect(JSON.parse(readFileSync(join(EDITS, "michroma-jp", "0052-Regular.json"), "utf8")).mode).toBe("outline");
+  await shot(page, "08-michroma-outline.png");
+  expect(errors).toEqual([]);
+});
+
+test("undo, nudge, add and delete points, paste and copy a path, take an angle from a ghost, draw with the pen", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+
+  await dragOn(page, [707, 653], [720, 640]);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowUp");
+  expect(await path(page)).toMatch(/^M721 630 /);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await path(page)).toBe(AMP);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  expect(await path(page)).toMatch(/^M720 640 /);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toBe(AMP);
+
+  await clickOn(page, 454.5, 465.5, 2);
+  expect(parsePath(await path(page))[0]?.nodes).toHaveLength(5);
+  await page.keyboard.press("Backspace");
+  expect(await path(page)).toBe(AMP);
+
+  await clickOn(page, 202, 278);
+  await page.locator('[data-k="x"]').fill("210");
+  await page.locator('[data-k="x"]').press("Enter");
+  expect(await path(page)).toContain("L210 278 C84 182");
+  await page.getByRole("button", { name: "Undo" }).click();
+
+  await page.locator("#ghosts").fill("R");
+  await page.getByRole("button", { name: "Behind" }).click();
+  await clickOn(page, 523, 568.5);
+  await expect(page.locator("#ref")).toContainText("124.67°");
+  await expect(page.locator("#ref")).toContainText("R (straight line)");
+  await clickOn(page, 454.5, 465.5);
+  await page.getByRole("button", { name: "Apply to selected line" }).click();
+  const leg = parsePath(await path(page))[0]?.nodes ?? [];
+  expect(lineAngle(leg[0] as { x: number; y: number }, leg[1] as { x: number; y: number })).toBeCloseTo(124.67, 1);
+  await shot(page, "09-angle-from-ghost.png");
+  await page.getByRole("button", { name: "Undo" }).click();
+
+  await page.getByRole("button", { name: "Copy path" }).click();
+  await expect(page.locator("#status")).toContainText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(AMP);
+
+  await page.getByRole("button", { name: "Paste a path…" }).click();
+  await page.locator("#paste-text").fill("not a path");
+  await page.getByRole("button", { name: "Replace the whole glyph" }).click();
+  await expect(page.locator("#paste-error")).not.toBeEmpty();
+  await page.locator("#paste-text").fill("M550 800 L429 501 Q410 455 375 420 L240 285 C120 175 150 75 270 75 H330");
+  await page.getByRole("button", { name: "Replace the whole glyph" }).click();
+  expect(await path(page)).toBe("M550 800 L429 501 Q410 455 375 420 L240 285 C120 175 150 75 270 75 H330");
+  await page.locator('[data-k="trim:0"]').check();
+  await page.locator('[data-k="t0:0"]').fill("-50");
+  await page.locator('[data-k="t0:0"]').press("Enter");
+  await page.locator('[data-k="w:0"]').fill("150");
+  await page.locator('[data-k="w:0"]').press("Enter");
+  await shot(page, "10-pasted-path.png");
+
+  await page.getByRole("button", { name: "New line (pen)" }).click();
+  await clickOn(page, 100, 100);
+  await clickOn(page, 300, 100);
+  await clickOn(page, 300, 300);
+  await page.keyboard.press("Escape");
+  expect(await path(page, 1)).toBe("M100 100 H300 V300");
+
+  await expect(page.locator("#status")).toContainText("Saved");
+  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8"));
+  expect(saved.strokes).toHaveLength(2);
+  expect(saved.strokes[0]).toMatchObject({ width: 150, weight: 150, trim: [-50, 700] });
+  expect(saved.strokes[1].d).toBe("M100 100 H300 V300");
+
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Revert glyph" }).click();
+  await expect(page.locator('[data-k="d:1"]')).toHaveCount(0);
+  expect(await path(page)).toBe(AMP);
+  expect(existsSync(join(EDITS, "asanova", "0026-Regular.json"))).toBe(false);
+  expect(errors).toEqual([]);
+});

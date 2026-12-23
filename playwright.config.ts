@@ -1,0 +1,18 @@
+import { defineConfig } from "@playwright/test";
+
+const port = Number(process.env.FUDE_TEST_PORT);
+if (!Number.isInteger(port) || port < 9128 || port > 9151)
+  throw new Error("Set FUDE_TEST_PORT to a port from 9128 to 9151 (pnpm test:browser uses 9128).");
+
+export default defineConfig({
+  testDir: "e2e",
+  workers: 1,
+  reporter: "list",
+  use: { baseURL: `http://localhost:${port}`, viewport: { width: 1600, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"] },
+  webServer: {
+    command: `node server/server.ts ${port}`,
+    url: `http://localhost:${port}/api/fonts`,
+    reuseExistingServer: false,
+    env: { FUDE_EDITS_DIR: "test-results/edits" },
+  },
+});
