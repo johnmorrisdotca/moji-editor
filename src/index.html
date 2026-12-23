@@ -95,10 +95,36 @@
             <span class="note">Behind or over, ink at</span>
             <div class="group" id="ghost-align">
               <button type="button" data-a="ghost-align:left" aria-label="Ghost ink: left edges together" title="The ink's left edges together">Left</button>
-              <button type="button" data-a="ghost-align:centre" aria-label="Ghost ink: centres together" title="The ink's centres together">Centre</button>
+              <button type="button" data-a="ghost-align:centre" aria-label="Ghost ink: centre on centre" title="The ink's centres together">Centre</button>
               <button type="button" data-a="ghost-align:right" aria-label="Ghost ink: right edges together" title="The ink's right edges together">Right</button>
             </div>
           </div>
+          <h2>Widest and narrowest</h2>
+          <div class="fields">
+            <button type="button" data-a="extremes" id="extremes-show" title="Draw them over the canvas as guide lines: green for the widest and tallest, red for the narrowest and shortest">Show on the canvas</button>
+          </div>
+          <fieldset class="group wrap" id="compare-sets" aria-label="Compare with"></fieldset>
+          <div class="extreme most">
+            <label for="cmp-widest">Widest</label>
+            <input id="cmp-widest" type="text" maxlength="2" data-compare="widest" />
+            <em id="size-widest">–</em>
+          </div>
+          <div class="extreme least">
+            <label for="cmp-narrowest">Narrowest</label>
+            <input id="cmp-narrowest" type="text" maxlength="2" data-compare="narrowest" />
+            <em id="size-narrowest">–</em>
+          </div>
+          <div class="extreme most">
+            <label for="cmp-tallest">Tallest</label>
+            <input id="cmp-tallest" type="text" maxlength="2" data-compare="tallest" />
+            <em id="size-tallest">–</em>
+          </div>
+          <div class="extreme least">
+            <label for="cmp-shortest">Shortest</label>
+            <input id="cmp-shortest" type="text" maxlength="2" data-compare="shortest" />
+            <em id="size-shortest">–</em>
+          </div>
+          <p class="note">Sizes are of the ink, in units. Type another character to compare with it; empty the box to go back to the one found.</p>
         </section>
         <section role="tabpanel" id="panel-guides" aria-labelledby="tab-guides">
           <div class="row">

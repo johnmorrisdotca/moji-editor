@@ -185,6 +185,7 @@ export function fontDetail(f: Font, places: Places) {
     ghosts: f.references,
     ghostInk: f.ghostInk,
     view: f.view,
+    compare: f.compare,
     licence: f.licence,
     git: f.git,
     store: storeNote(f, places),

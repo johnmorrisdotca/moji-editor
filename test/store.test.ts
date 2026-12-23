@@ -141,6 +141,25 @@ describe("font.json", () => {
   });
 });
 
+describe("what a glyph is measured against", () => {
+  it("keeps a known set and single characters, and says it dropped the rest", () => {
+    const good = { set: "kana", widest: "W", narrowest: "\u{20000}" };
+    expect(cleanFontJson({ compare: good, view: { extremes: true } })).toEqual({
+      font: { compare: good, view: { extremes: true } },
+      problems: [],
+    });
+    const hostile = { set: "__proto__", widest: "WW", tallest: 7, shortest: "x".repeat(100000), onload: "run()" };
+    expect(cleanFontJson({ compare: hostile })).toEqual({ font: { compare: {} }, problems: ["font.json: some of compare was ignored"] });
+    expect(cleanFontJson({ compare: "all" }).font.compare).toEqual({});
+  });
+
+  it("goes with the font, in its folder", () => {
+    writeSettings(font(), places, { compare: { set: "figures", widest: "4" }, view: { extremes: true } });
+    expect(font().compare).toEqual({ set: "figures", widest: "4" });
+    expect(font().view).toEqual({ extremes: true });
+  });
+});
+
 describe("the list of fonts", () => {
   it("is empty when the file is missing, and skips entries with a bad id or no path", () => {
     expect(readList(places)).toEqual([]);

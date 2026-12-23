@@ -3,6 +3,7 @@ import { type Box, lockedIndexes, type Node, parsePath, serialisePath, setLocked
 import {
   boldFit,
   boldGain,
+  COMPARE_SETS,
   cloneDoc,
   compareWeights,
   confirmedGlyphs,
@@ -18,6 +19,7 @@ import {
   docToVersion,
   draftOutdated,
   type EditFile,
+  extremesOf,
   fitDoc,
   fontMovedOn,
   type GlyphData,
@@ -481,5 +483,29 @@ describe("a draft whose font drawing has changed", () => {
 
   it("is not stopped by a keptOver that is not a list", () => {
     expect(draftOutdated({ ...file, keptOver: "all" as never }, now)).toBe(true);
+  });
+});
+
+describe("the widest, narrowest, tallest and shortest of a set", () => {
+  const box = (w: number, h: number) => ({ x0: 10, y0: 700 - h, x1: 10 + w, y1: 700 });
+  it("picks each by the size of its ink, the first of equals, and leaves out empty glyphs", () => {
+    const glyphs = [
+      { char: "A", box: box(500, 700) },
+      { char: "B", box: null },
+      { char: "I", box: box(140, 700) },
+      { char: "W", box: box(800, 690) },
+      { char: "M", box: box(800, 712) },
+    ];
+    const found = extremesOf(glyphs);
+    expect([found.widest?.char, found.narrowest?.char, found.tallest?.char, found.shortest?.char]).toEqual(["W", "I", "M", "W"]);
+    expect(extremesOf([{ box: null }])).toEqual({});
+  });
+  it("keeps each set to its own kind of character", () => {
+    const of = (text: string) =>
+      Object.entries(COMPARE_SETS)
+        .filter(([, s]) => [...text].every((c) => s.has(c.codePointAt(0) as number)))
+        .map(([k]) => k);
+    expect([of("AZ"), of("az"), of("09"), of("あんアヺ")]).toEqual([["capitals"], ["small"], ["figures"], ["kana"]]);
+    for (const mark of "&゛ー・Ａ") expect(of(mark)).toEqual([]);
   });
 });

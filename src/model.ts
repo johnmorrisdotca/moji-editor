@@ -461,3 +461,29 @@ export function roundMoved(doc: Doc, before: Set<string>, step = 1): boolean {
       }
   return changed;
 }
+
+/** The sets of characters a glyph is measured against for width and height: its own kind, never the whole font. */
+export const COMPARE_SETS = {
+  capitals: { label: "Capitals", has: (cp: number) => cp >= 0x41 && cp <= 0x5a },
+  small: { label: "Small letters", has: (cp: number) => cp >= 0x61 && cp <= 0x7a },
+  figures: { label: "Figures", has: (cp: number) => cp >= 0x30 && cp <= 0x39 },
+  kana: { label: "Kana", has: (cp: number) => (cp >= 0x3041 && cp <= 0x3096) || (cp >= 0x30a1 && cp <= 0x30fa) },
+};
+export type CompareSet = keyof typeof COMPARE_SETS;
+export type Extreme = "widest" | "narrowest" | "tallest" | "shortest";
+export const EXTREMES: Extreme[] = ["widest", "narrowest", "tallest", "shortest"];
+
+/** Which of the glyphs has the widest, narrowest, tallest and shortest ink; the first of equals. Empty glyphs are left out. */
+export function extremesOf<T extends { box: Box | null }>(glyphs: T[]): Partial<Record<Extreme, T>> {
+  const out: Partial<Record<Extreme, T>> = {};
+  const width = (g: T) => (g.box as Box).x1 - (g.box as Box).x0;
+  const height = (g: T) => (g.box as Box).y1 - (g.box as Box).y0;
+  for (const g of glyphs) {
+    if (!g.box) continue;
+    if (!out.widest || width(g) > width(out.widest)) out.widest = g;
+    if (!out.narrowest || width(g) < width(out.narrowest)) out.narrowest = g;
+    if (!out.tallest || height(g) > height(out.tallest)) out.tallest = g;
+    if (!out.shortest || height(g) < height(out.shortest)) out.shortest = g;
+  }
+  return out;
+}

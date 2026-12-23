@@ -41,7 +41,9 @@ type FontDetail = {
     built?: boolean;
     guides?: boolean;
     raw?: boolean;
+    extremes?: boolean;
   };
+  compare: { set?: M.CompareSet } & Partial<Record<M.Extreme, string>>;
   licence: string;
   git: string;
   store: Store;
@@ -115,6 +117,9 @@ let wholeNext = false;
 let otherMode: "" | "over" | "beside" = "";
 let otherPlaced: { dx: number; doc: M.Doc; label: string } | null = null;
 const differs = new Map<string, boolean>();
+let showExtremes = false;
+let compare: FontDetail["compare"] = {};
+let inkCache = new Map<string, G.Box | null>();
 let linked = false;
 let edits: Record<string, M.EditFile> = {};
 let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
@@ -429,7 +434,17 @@ function sendSettings() {
     preview: font.preview || $<HTMLInputElement>("preview-text").value !== PREVIEW ? $<HTMLInputElement>("preview-text").value : "",
     references: ghostText,
     ghostInk: ghostAlign,
-    view: { ghosts: ghostMode, other: otherMode, rulers: showRulers, shape: showFill, built: showBuilt, guides: showGuides, raw: rawView },
+    view: {
+      ghosts: ghostMode,
+      other: otherMode,
+      rulers: showRulers,
+      shape: showFill,
+      built: showBuilt,
+      guides: showGuides,
+      raw: rawView,
+      ...(showExtremes ? { extremes: true } : {}),
+    },
+    compare: Object.keys(compare).length || Object.keys(font.compare).length ? compare : undefined,
   });
   send("PUT", `/api/settings/${font.id}`, body).catch((e: Error) => {
     setStatus(`Could not save the font's settings: ${e.message}`);
@@ -777,6 +792,105 @@ function renderMeasure(hover: Hover | null) {
   );
 }
 
+/** The ink of a glyph in the weight on the canvas, where it is seen: a fitted Bold glyph as built. */
+function inkOf(k: string): G.Box | null {
+  if (k === key) return M.docBounds(doc());
+  const at = `${weight}/${k}/${rawView}`;
+  let found = inkCache.get(at);
+  if (found === undefined) {
+    const d = effectiveDoc(weight, k);
+    if (!d) return null;
+    const fit = rawView ? null : fitFor(weight, k);
+    found = M.docBounds(fit ? M.fitDoc(d, fit.sy, fit.ty) : d);
+    inkCache.set(at, found);
+  }
+  return found;
+}
+
+const setKeys = (set: M.CompareSet) => [...new Set(font.chars.filter(([cp]) => M.COMPARE_SETS[set].has(cp)).map(([, k]) => k))];
+const setsHere = () => (Object.keys(M.COMPARE_SETS) as M.CompareSet[]).filter((s) => setKeys(s).length);
+
+type Measured = { char: string; box: G.Box | null };
+/**
+ * The widest, narrowest, tallest and shortest glyph of the chosen set, or the ones the person named instead.
+ * Null while outlines that are needed are still being read from the font file.
+ */
+function extremesNow(): { set: M.CompareSet | undefined; found: Partial<Record<M.Extreme, Measured>> } | null {
+  const here = setsHere();
+  const set = compare.set && here.includes(compare.set) ? compare.set : here[0];
+  const keys = set ? setKeys(set) : [];
+  const named = M.EXTREMES.flatMap((e) => keyOfCp.get(compare[e]?.codePointAt(0) ?? -1) ?? []);
+  const w = weight;
+  const unread = [...keys, ...named].filter((k) => !font.glyphs?.[w]?.[k]?.strokes && !outlineCache[w]?.[k]);
+  if (unread.length) {
+    ensureOutlines(w, unread).then(renderCanvas);
+    return null;
+  }
+  const measured = (k: string, char = String.fromCodePoint(font.chars.find((c) => c[1] === k)?.[0] ?? 0x3f)): Measured => ({
+    char,
+    box: inkOf(k),
+  });
+  const found = M.extremesOf(keys.map((k) => measured(k)));
+  for (const e of M.EXTREMES) {
+    const char = compare[e];
+    const k = char ? keyOfCp.get(char.codePointAt(0) as number) : undefined;
+    if (char) found[e] = k ? measured(k, char) : { char, box: null };
+  }
+  return { set, found };
+}
+
+const sizeOf = (e: M.Extreme, box: G.Box) => (e === "widest" || e === "narrowest" ? box.x1 - box.x0 : box.y1 - box.y0);
+const isMost = (e: M.Extreme) => e === "widest" || e === "tallest";
+
+/** The guide lines of the four: widths placed against this glyph's ink by the ghost ink rule, heights where they stand. */
+function extremesMarkup(found: Partial<Record<M.Extreme, Measured>>, ink: G.Box | null, u: number): string {
+  let out = "";
+  const x1 = view.x + view.w;
+  M.EXTREMES.forEach((e, i) => {
+    const m = found[e];
+    if (!m?.box) return;
+    const cls = isMost(e) ? "most" : "least";
+    const label = `${e} ${esc(m.char)} · ${fmt(sizeOf(e, m.box))}`;
+    if (e === "widest" || e === "narrowest") {
+      const dx = G.inkShift(ink, m.box, ghostAlign);
+      for (const x of [m.box.x0 + dx, m.box.x1 + dx])
+        out += `<line class="x ${cls}" data-x="${e}" x1="${x}" x2="${x}" y1="${view.y}" y2="${view.y + view.h}"/>`;
+      out += `<text class="x ${cls}" x="${m.box.x0 + dx + 4 * u}" y="${view.y + (120 + i * 16) * u}" font-size="${11 * u}">${label}</text>`;
+    } else {
+      for (const y of [m.box.y0, m.box.y1]) out += `<line class="x ${cls}" data-x="${e}" x1="${view.x}" x2="${x1}" y1="${y}" y2="${y}"/>`;
+      out += `<text class="x ${cls}" x="${x1 - (e === "tallest" ? 260 : 130) * u}" y="${m.box.y0 - 3 * u}" font-size="${11 * u}">${label}</text>`;
+    }
+  });
+  return out;
+}
+
+/** The side bar's four rows: which glyph each is, its size, and this glyph's. A box being typed in is left alone. */
+function renderCompare(now: ReturnType<typeof extremesNow>) {
+  $("extremes-show").classList.toggle("on", showExtremes);
+  if (!now) return;
+  const sets = setsHere()
+    .map(
+      (s) =>
+        `<button type="button" data-a="compare-set:${s}" class="${s === now.set ? "on" : ""}" aria-pressed="${s === now.set}">${M.COMPARE_SETS[s].label}</button>`,
+    )
+    .join("");
+  if ($("compare-sets").innerHTML !== sets) $("compare-sets").innerHTML = sets;
+  const mine = M.docBounds(doc());
+  for (const e of M.EXTREMES) {
+    const m = now.found[e];
+    const box = $<HTMLInputElement>(`cmp-${e}`);
+    if (document.activeElement !== box) box.value = m?.char ?? "";
+    const size = m?.box ? sizeOf(e, m.box) : null;
+    const by = size === null || !mine ? null : sizeOf(e, mine) - size;
+    $(`size-${e}`).textContent =
+      size === null
+        ? m
+          ? "not in this font, or empty"
+          : "–"
+        : `${fmt(size)} units${by === null ? "" : ` · this glyph ${by > 0 ? "+" : ""}${fmt(by)}`}`;
+  }
+}
+
 function renderCanvas() {
   const d = docs[weight];
   if (!d) return;
@@ -881,6 +995,8 @@ function renderCanvas() {
       out += `<line class="trimline" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
       out += `<text class="t" x="${x1 - 120 * u}" y="${y - 3 * u}" font-size="${fs}">cut ${i ? "bottom" : "top"} ${fmt(y)}</text>`;
     }
+  const extremes = showExtremes || panel === "ghosts" ? extremesNow() : null;
+  if (showExtremes && extremes) out += extremesMarkup(extremes.found, ink, u);
   const from = referenceMark();
   if (from) out += `<path class="refmark" d="M${from[0].x} ${from[0].y}L${from[1].x} ${from[1].y}"/>`;
   const two = pair();
@@ -940,6 +1056,7 @@ function renderCanvas() {
   svg.innerHTML = out;
   placeMarkers();
   renderMeasure(hover);
+  renderCompare(extremes);
 }
 
 function renderPreview() {
@@ -1191,7 +1308,7 @@ function renderChrome() {
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
   for (const b of $("ghost-align").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.a === `ghost-align:${ghostAlign}`);
-    b.disabled = ghostMode !== "behind" && otherMode !== "over";
+    b.disabled = ghostMode !== "behind" && otherMode !== "over" && !showExtremes;
   }
   $<HTMLButtonElement>("undo").disabled = !undoStack.length;
   $<HTMLButtonElement>("redo").disabled = !redoStack.length;
@@ -1754,6 +1871,7 @@ async function openGlyph(k: string, keepSet = false) {
   redoStack = histories.get(k)?.redo ?? [];
   dirty = false;
   docCache = new Map();
+  inkCache = new Map();
   setStatus(saved ? `Edited · ${fileOf(k, weight)}` : "");
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
   const after = before === null ? null : inkX();
@@ -1804,6 +1922,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   renderKept();
   outlineCache = {};
   docCache = new Map();
+  inkCache = new Map();
   keyOfCp = new Map(font.chars);
   handView = false;
   // A draft made from the font file's outline is compared with that outline, so those are read before the grid is marked.
@@ -1840,6 +1959,8 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   showBuilt = font.mode === "skeleton" && (font.view.built ?? false);
   showGuides = font.view.guides ?? true;
   rawView = font.view.raw ?? false;
+  showExtremes = font.view.extremes ?? false;
+  compare = { ...font.compare };
   const other = localStorage.getItem(`moji-other-${id}`);
   const rulers = localStorage.getItem("moji-rulers");
   if (other || rulers) {
@@ -2448,6 +2569,14 @@ function copyText(text: string, what: string) {
   );
 }
 
+function applyCompare(e: M.Extreme, value: string) {
+  const char = [...value.trim()][0];
+  if (char) compare[e] = char;
+  else delete compare[e];
+  saveSettings();
+  renderCanvas();
+}
+
 function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   const d = doc();
   const [name, index] = k.split(":");
@@ -2548,6 +2677,17 @@ function action(a: string) {
     saveSettings();
     renderCanvas();
     return renderChrome();
+  }
+  if (a === "extremes") {
+    showExtremes = !showExtremes;
+    saveSettings();
+    renderCanvas();
+    return renderChrome();
+  }
+  if (name === "compare-set") {
+    compare = { set: index as M.CompareSet };
+    saveSettings();
+    return renderCanvas();
   }
   if (a === "fit-glyph") {
     fitGlyph();
@@ -2762,7 +2902,8 @@ async function revert() {
 
 $("right").addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
-  if (t.dataset.k) applyField(t.dataset.k, t);
+  if (t.dataset.compare) applyCompare(t.dataset.compare as M.Extreme, t.value);
+  else if (t.dataset.k) applyField(t.dataset.k, t);
 });
 $("right").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
@@ -2868,6 +3009,7 @@ $("tabs").addEventListener("click", (e) => {
   panel = b.dataset.tab as string;
   localStorage.setItem("moji-panel", panel);
   showPanel();
+  renderCanvas();
 });
 showPanel();
 $("paste-replace").addEventListener("click", () => pasteInto(true));

@@ -2743,3 +2743,59 @@ test("a draft whose font drawing has changed says so on the canvas, and can be k
     writeFileSync(lines, before);
   }
 });
+
+test("the widest and narrowest, tallest and shortest of a set are drawn over the glyph, off until asked for, and kept with the font", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8"));
+  const lines = (which: string) =>
+    page.locator(`#canvas line[data-x="${which}"]`).evaluateAll((all) => all.map((l) => Number(l.getAttribute("x1"))));
+  await openAmpersand(page);
+  await expect(page.locator("#canvas line.x")).toHaveCount(0);
+  await tab(page, "Ghosts");
+  await expect(page.locator("#compare-sets button")).toHaveText(["Capitals", "Figures", "Kana"]);
+  await expect(page.locator("#cmp-widest")).toHaveValue("W");
+  await expect(page.locator("#size-widest")).toContainText("units · this glyph -");
+  await expect(page.locator("#canvas line.x")).toHaveCount(0);
+  const canvas = await page.locator("#canvas").boundingBox();
+
+  await page.locator("#extremes-show").click();
+  await expect(page.locator("#canvas line.x")).toHaveCount(8);
+  await expect(page.locator("#canvas line.x.most")).toHaveCount(4);
+  const narrowest = await page.locator("#cmp-narrowest").inputValue();
+  const [left, right] = (await lines("widest")) as [number, number];
+  await expect(page.locator("#size-widest")).toContainText(`${Math.round((right - left) * 10) / 10} units`);
+  await expect(page.locator("#canvas text.x.least").first()).toContainText(`narrowest ${narrowest} · `);
+  await expect.poll(() => kept().view?.extremes).toBe(true);
+
+  await page.locator("#cmp-widest").fill("8");
+  await page.locator("#cmp-widest").press("Enter");
+  await expect(page.locator("#canvas text.x.most").first()).toContainText("widest 8 · ");
+  await expect.poll(() => kept().compare).toEqual({ widest: "8" });
+  await page.locator("#compare-sets").getByRole("button", { name: "Figures" }).click();
+  await expect(page.locator("#cmp-widest")).toHaveValue(/^[28]$/);
+  await expect.poll(() => kept().compare).toEqual({ set: "figures" });
+  expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
+
+  await page.reload();
+  await expect(page.locator("#canvas line.x")).toHaveCount(8);
+  await expect(page.locator("#compare-sets button.on")).toHaveText("Figures");
+  await shot(page, "40-widest-and-narrowest.png");
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+  }
+
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  await expect(page.locator("#canvas line.x")).toHaveCount(0);
+  await expect(page.locator("#cmp-widest")).toHaveValue("R");
+  await expect(page.locator("#cmp-narrowest")).toHaveValue("A");
+  await expect(page.locator("#size-widest")).toContainText("675 units");
+  expect(errors).toEqual([]);
+});

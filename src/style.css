@@ -455,6 +455,34 @@ h2 {
 #ask-buttons {
   justify-content: flex-end;
 }
+#compare-sets {
+  flex-wrap: wrap;
+  min-height: 27px;
+}
+.extreme {
+  display: grid;
+  grid-template-columns: 70px 40px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  height: 28px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.extreme.most {
+  color: var(--green);
+}
+.extreme.least {
+  color: #b52e10;
+}
+#right .extreme input {
+  text-align: center;
+}
+#right .extreme em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
 #guide-list {
   height: 66px;
   margin: 4px 0;
@@ -825,6 +853,29 @@ dialog {
 #canvas .measure {
   stroke: var(--red);
   stroke-dasharray: 5 4;
+}
+#canvas line.x.most {
+  stroke: #0f9d3a;
+  stroke-width: 1.5;
+}
+#canvas line.x.least {
+  stroke: #d61f1f;
+  stroke-width: 1.5;
+  /* Dashed, so a green line under it still shows where the two fall together. */
+  stroke-dasharray: 8 6;
+}
+#canvas text.x {
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #f8f5eb;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+#canvas text.x.most {
+  fill: #0b7a2d;
+}
+#canvas text.x.least {
+  fill: #b01818;
 }
 #canvas .refmark {
   stroke: #e08a00;

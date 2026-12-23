@@ -32,6 +32,15 @@ export type FontView = {
   built?: boolean;
   guides?: boolean;
   raw?: boolean;
+  extremes?: boolean;
+};
+/** What a glyph is measured against for width and height: a set of characters, and any the person named instead. */
+export type FontCompare = {
+  set?: "capitals" | "small" | "figures" | "kana";
+  widest?: string;
+  narrowest?: string;
+  tallest?: string;
+  shortest?: string;
 };
 export type OwnGuide = { id: string; axis: "x" | "y"; at: number; label: string; locked: boolean; glyph: string | null };
 export type FontJson = {
@@ -43,6 +52,7 @@ export type FontJson = {
   references?: string;
   ghostInk?: InkAlign;
   view?: FontView;
+  compare?: FontCompare;
   licence?: string;
   centreLines?: string;
   adapter?: { script: string; exporter?: string; python?: string; env?: Record<string, string> };
@@ -70,6 +80,7 @@ export type Font = {
   references: string;
   ghostInk: InkAlign;
   view: FontView;
+  compare: FontCompare;
   licence: string;
   theme: Record<string, string>;
   centreLines: string | null;
@@ -134,10 +145,21 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
     const view: FontView = {};
     if (v.ghosts === "behind" || v.ghosts === "beside") view.ghosts = v.ghosts;
     if (v.other === "" || v.other === "over" || v.other === "beside") view.other = v.other;
-    for (const k of ["rulers", "shape", "built", "guides", "raw"] as const)
+    for (const k of ["rulers", "shape", "built", "guides", "raw", "extremes"] as const)
       if (Object.hasOwn(v, k) && typeof v[k] === "boolean") view[k] = v[k] as boolean;
     if (!isRecord(raw.view) || Object.keys(view).length !== Object.keys(v).length) bad("some of view");
     font.view = view;
+  }
+  if (raw.compare !== undefined) {
+    const c = isRecord(raw.compare) ? raw.compare : {};
+    const compare: FontCompare = {};
+    if (c.set === "capitals" || c.set === "small" || c.set === "figures" || c.set === "kana") compare.set = c.set;
+    for (const k of ["widest", "narrowest", "tallest", "shortest"] as const) {
+      const v = c[k];
+      if (text(v, 2) && [...v].length === 1) compare[k] = v;
+    }
+    if (!isRecord(raw.compare) || Object.keys(compare).length !== Object.keys(c).length) bad("some of compare");
+    font.compare = compare;
   }
   if (raw.weights !== undefined) {
     const entries = isRecord(raw.weights) ? Object.entries(raw.weights) : [];
@@ -445,6 +467,7 @@ export function resolveFont(entry: Entry, places: Places): Font {
       if (over.references !== undefined) source.references = over.references;
       if (over.ghostInk !== undefined) source.ghostInk = over.ghostInk;
       if (over.view !== undefined) source.view = over.view;
+      if (over.compare !== undefined) source.compare = over.compare;
     } catch {
       problems.push("the editor's own copy of this font's settings could not be read");
     }
@@ -482,6 +505,7 @@ export function resolveFont(entry: Entry, places: Places): Font {
     references: source.references ?? "",
     ghostInk: source.ghostInk ?? "left",
     view: source.view ?? {},
+    compare: source.compare ?? {},
     licence: source.licence ?? "",
     theme: source.theme ?? {},
     centreLines: lines && existsSync(lines) && statSync(lines).size <= CAPS.centreLines ? lines : null,
@@ -606,6 +630,7 @@ export function fontJsonOf(font: Font): FontJson {
     references: font.references,
     ...(font.ghostInk !== "left" ? { ghostInk: font.ghostInk } : {}),
     ...(Object.keys(font.view).length ? { view: font.view } : {}),
+    ...(Object.keys(font.compare).length ? { compare: font.compare } : {}),
     ...(font.licence ? { licence: font.licence } : {}),
     ...(font.adapter
       ? {
@@ -624,7 +649,9 @@ export function fontJsonOf(font: Font): FontJson {
 /** Keep the preview text, the reference characters and the ghost rule with the font: in its folder, or in the editor's own copy. */
 export function writeSettings(font: Font, places: Places, body: unknown): void {
   const next = cleanFontJson(
-    isRecord(body) ? { preview: body.preview, references: body.references, ghostInk: body.ghostInk, view: body.view } : {},
+    isRecord(body)
+      ? { preview: body.preview, references: body.references, ghostInk: body.ghostInk, view: body.view, compare: body.compare }
+      : {},
   ).font;
   const store = storeOf(font, places);
   mkdirSync(store.dir, { recursive: true });
