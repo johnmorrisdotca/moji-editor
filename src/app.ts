@@ -55,8 +55,11 @@ let active = 0;
 let pivotEnd = false;
 let pivotFirst = false;
 let mirrored = false;
-let reference: { label: string; angle: number; from: RefFrom } | null = null;
+type Reference = { label: string; angle: number; from: RefFrom };
+let reference: Reference | null = null;
 let ghostText = "";
+let home = "";
+const histories = new Map<string, { undo: string[]; redo: string[] }>();
 let ghostMode: "behind" | "beside" = "beside";
 let ghostPlaced: { char: string; key: string; dx: number; doc: M.Doc }[] = [];
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
@@ -77,7 +80,7 @@ let spaceDown = false;
 let filter = "All";
 let outlineCache: Record<string, Record<string, Outline>> = {};
 let docCache = new Map<string, M.Doc>();
-let lastDown = { t: 0, x: 0, y: 0 };
+let lastDown: { t: number; x: number; y: number; reference?: Reference | null } = { t: 0, x: 0, y: 0 };
 let keyOfCp = new Map<number, string>();
 let saveTimer = 0;
 let dirty = false;
@@ -259,6 +262,27 @@ function looseNodes(): G.Node[] {
   return nodes.every(Boolean) ? (nodes as G.Node[]) : [];
 }
 
+/**
+ * The glyphs worked on together: the one opened from the grid, then the ghosts in the order of their box.
+ * Stepping changes which of them is edited; the others are drawn as ghosts, in this order.
+ */
+function workingSet(): { key: string; char: string }[] {
+  const first = home || key;
+  const set = [{ key: first, char: String.fromCodePoint(Number.parseInt(first, 16)) }];
+  for (const ch of ghostText) {
+    const k = keyOfCp.get(ch.codePointAt(0) as number);
+    if (k && !set.some((m) => m.key === k) && effectiveDoc(weight, k)) set.push({ key: k, char: ch });
+  }
+  return set;
+}
+
+function stepSet(by: 1 | -1) {
+  const set = workingSet();
+  const i = set.findIndex((m) => m.key === key);
+  const next = set[i < 0 ? (by > 0 ? 0 : set.length - 1) : (i + by + set.length) % set.length];
+  if (next && next.key !== key) openGlyph(next.key, true);
+}
+
 function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = ""): string[] {
   const line = G.isLine(a, b);
   const bends = line
@@ -373,14 +397,13 @@ function renderCanvas() {
 
   ghostPlaced = [];
   let cursor = right;
-  for (const ch of ghostText) {
-    const k = keyOfCp.get(ch.codePointAt(0) as number);
-    const gd = k && k !== key ? effectiveDoc(weight, k) : null;
+  for (const { key: k, char: ch } of workingSet()) {
+    const gd = k !== key ? effectiveDoc(weight, k) : null;
     if (!gd) continue;
     const gm = M.docMetrics(gd);
     const dx = ghostMode === "behind" ? 0 : cursor + gm.shift;
     if (ghostMode === "beside") cursor += gm.advance;
-    ghostPlaced.push({ char: ch, key: k as string, dx, doc: gd });
+    ghostPlaced.push({ char: ch, key: k, dx, doc: gd });
     out += `<g class="ghost" transform="translate(${dx} 0)">${strokesMarkup(gd)}`;
     for (const s of gd.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
@@ -717,6 +740,12 @@ function renderChrome() {
           ? "draft"
           : "";
   $("glyph-title").textContent = `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}${stand ? `  ·  ${stand}` : ""}`;
+  const set = workingSet();
+  $("set").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
+  $("set").innerHTML =
+    set.length > 1
+      ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="Edit ${esc(m.char)}; the others stay as ghosts">${esc(m.char)}</button>`).join("")}<kbd>]</kbd>`
+      : "";
   for (const c of $("grid").querySelectorAll<HTMLElement>(".cell")) {
     const state = stateOf(c.dataset.key as string);
     c.classList.toggle("on", c.dataset.key === key);
@@ -1035,13 +1064,16 @@ function versionsHtml(): string {
   return `${out}</div>`;
 }
 
-async function openGlyph(k: string) {
+/** Open a glyph for editing. From the grid it starts a new working set; a step inside the set keeps the set. */
+async function openGlyph(k: string, keepSet = false) {
   await saveNow();
   const turn = ++opening;
   const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
   if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
   if (turn !== opening) return;
   const kept = handView && docs[weight] ? view.x - anchorX() : null;
+  if (key && docs[weight]) histories.set(key, { undo: undoStack, redo: redoStack });
+  if (!keepSet) home = k;
   key = k;
   docs = {};
   originals = {};
@@ -1063,8 +1095,8 @@ async function openGlyph(k: string) {
   sel = { nodes: [], seg: null, handle: null };
   active = 0;
   pen = null;
-  undoStack = [];
-  redoStack = [];
+  undoStack = histories.get(k)?.undo ?? [];
+  redoStack = histories.get(k)?.redo ?? [];
   dirty = false;
   docCache = new Map();
   setStatus(saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "");
@@ -1119,6 +1151,9 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   for (const b of $("fonts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.font === id);
   $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
   ghostText = font.ghosts;
+  histories.clear();
+  undoStack = [];
+  redoStack = [];
   $<HTMLInputElement>("ghosts").value = ghostText;
   $<HTMLInputElement>("preview-text").value = font.preview || "ABC abc 123";
   filter = "All";
@@ -1334,7 +1369,11 @@ svg.addEventListener("pointerdown", (e) => {
   if (!hit) {
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
+  } else if (hit.type === "ghost" && twice) {
+    reference = lastDown.reference ?? null;
+    openGlyph(hit.from.key, true);
   } else if (hit.type === "ghost") {
+    lastDown.reference = reference;
     reference = { label: hit.label, angle: hit.angle, from: hit.from };
   } else if (hit.type === "handle") {
     const n = nodeAt(hit.ref);
@@ -1564,8 +1603,10 @@ function redo() {
 
 window.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;
-  if (t.matches("input, textarea, select") || $<HTMLDialogElement>("paste").open) {
-    if (e.key === "Enter" && t.matches("input")) t.blur();
+  const inDialog = $<HTMLDialogElement>("paste").open;
+  // Every single-key shortcut is below this line: in a box where text is typed, keys type and do nothing else.
+  if (t.matches("input, textarea, select") || t.isContentEditable || inDialog) {
+    if (!inDialog && ((e.key === "Enter" && t.matches("input")) || e.key === "Escape")) t.blur();
     return;
   }
   if (t.matches("button, summary") && (e.key === "Enter" || e.key === " ")) return;
@@ -1613,7 +1654,8 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "w") {
     const i = font.weights.indexOf(weight);
     setWeight(font.weights[(i + 1) % font.weights.length] as string);
-  } else if (k === "0") {
+  } else if (k === "[" || k === "]") stepSet(k === "]" ? 1 : -1);
+  else if (k === "0") {
     fitView();
     renderCanvas();
   } else if (k === "=" || k === "+") zoom(0.8);
@@ -1885,7 +1927,9 @@ async function revert() {
   dirty = false;
   await Promise.all(font.weights.map((w) => getJson(`/api/edits/${font.id}/${key}-${w}`, { method: "DELETE" })));
   for (const w of font.weights) delete edits[`${key}-${w}`];
-  await openGlyph(key);
+  undoStack = [];
+  redoStack = [];
+  await openGlyph(key, true);
 }
 
 $("right").addEventListener("change", (e) => {
@@ -1940,6 +1984,11 @@ $("ghosts").addEventListener("input", () => {
   ghostText = $<HTMLInputElement>("ghosts").value;
   if (!handView) fitView();
   renderCanvas();
+  renderChrome();
+});
+$("set").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
+  if (b && b.dataset.step !== key) openGlyph(b.dataset.step as string, true);
 });
 $("tool-select").addEventListener("click", () => setTool("select"));
 $("tool-pen").addEventListener("click", () => setTool("pen"));

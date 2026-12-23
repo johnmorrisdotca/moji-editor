@@ -1004,6 +1004,121 @@ test("two selected points show how far apart they are, and two selected lines ca
   expect(errors).toEqual([]);
 });
 
+test("step through a glyph and its ghosts with [ and ], by button and by double-click; in a text box the keys only type", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const title = page.locator("#glyph-title");
+  const ghosts = page.locator("#canvas text.gh");
+  const set = page.locator("#set button");
+  const places = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#canvas g.ghost")].map((g) => (g as SVGGElement).transform.baseVal.getItem(0).matrix.e),
+    );
+  const width = () => page.evaluate(() => (document.getElementById("canvas") as unknown as SVGSVGElement).viewBox.baseVal.width);
+  const stage = await page.locator("#canvas").boundingBox();
+
+  await page.locator('#grid .cell[title="U+0051"]').click();
+  await expect(title).toContainText("U+0051");
+  await expect(page.locator("#ghosts")).toHaveValue("8PR");
+  await expect(ghosts).toHaveText(["8", "P", "R"]);
+  await expect(set).toHaveText(["Q", "8", "P", "R"]);
+  await expect(page.locator("#set button.on")).toHaveText("Q");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("-");
+  const zoomed = await width();
+
+  await page.keyboard.press("]");
+  await expect(title).toContainText("U+0038");
+  await expect(ghosts).toHaveText(["Q", "P", "R"]);
+  await expect(page.locator("#set button.on")).toHaveText("8");
+  await expect(page.locator("#ghosts")).toHaveValue("8PR");
+  expect(await width()).toBe(zoomed);
+  const beside = await places();
+  expect(beside).toEqual([...beside].sort((a, b) => a - b));
+
+  await page.keyboard.press("]");
+  await expect(title).toContainText("U+0050");
+  await expect(ghosts).toHaveText(["Q", "8", "R"]);
+  const drawn = await path(page);
+  const first = (parsePath(drawn)[0] as ReturnType<typeof parsePath>[0]).nodes[0] as { x: number; y: number };
+  await dragOn(page, [first.x, first.y], [first.x + 40, first.y]);
+  const edited = await path(page);
+  expect(edited).not.toBe(drawn);
+  await expect(page.locator("#canvas .segsel, #canvas .pt.sel")).not.toHaveCount(0);
+
+  await page.keyboard.press("]");
+  await expect(title).toContainText("U+0052");
+  await expect(ghosts).toHaveText(["Q", "8", "P"]);
+  await expect(page.locator("#canvas .pt.sel")).toHaveCount(0);
+  await expect(page.locator("#canvas .hover")).toHaveCount(0);
+  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0050-Regular.json"), "utf8"));
+  expect(saved.strokes[0].d).toBe(edited);
+  expect(await page.locator("#canvas g.ghost").nth(2).locator("path.cl").first().getAttribute("d")).toBe(edited);
+  expect(await width()).toBe(zoomed);
+
+  await page.keyboard.press("]");
+  await expect(title).toContainText("U+0051");
+  await expect(ghosts).toHaveText(["8", "P", "R"]);
+  await page.keyboard.press("[");
+  await expect(title).toContainText("U+0052");
+  await shot(page, "23-step-through-the-set.png");
+
+  await set.filter({ hasText: "P" }).click();
+  await expect(title).toContainText("U+0050");
+  expect(await path(page)).toBe(edited);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await path(page)).toBe(drawn);
+
+  await expect(ghosts).toHaveText(["Q", "8", "R"]);
+  const tick = await ghostLine(page, 0);
+  const at = await client(page, tick.x, tick.y);
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(title).toContainText("U+0051");
+  await expect(page.locator("#ref")).toContainText("None yet");
+  await expect(page.locator("#ghosts")).toHaveValue("8PR");
+
+  const typed = async (box: ReturnType<Page["locator"]>, text: string) => {
+    await box.click();
+    await box.fill("");
+    await page.keyboard.type(text);
+    await expect(box).toHaveValue(text);
+  };
+  const unchanged = async (code: string) => {
+    await expect(title).toContainText(`U+${code}`);
+    await expect(title).toContainText("Asanova Regular");
+    await expect(page.locator("#tool-select")).toHaveClass(/on/);
+    await expect(page.locator("#view-fill")).toHaveClass(/on/);
+    await expect(page.locator("#view-snap")).toHaveClass(/on/);
+    expect(await width()).toBe(zoomed);
+  };
+  await typed(page.locator("#ghosts"), "[A]vpfbswl0");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Backspace");
+  await expect(page.locator("#ghosts")).toHaveValue("[A]vpfbsw0");
+  await unchanged("0051");
+  await typed(page.locator("#ghosts"), "[A]");
+  await unchanged("0051");
+  await expect(set).toHaveText(["Q", "[", "A", "]"]);
+  await typed(page.locator("#preview-text"), "[A] vpfbswl0");
+  await unchanged("0051");
+  await typed(page.locator('[data-k="tag-name"]'), "v[1]");
+  await unchanged("0051");
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press("]");
+  await expect(title).toContainText("U+005B");
+
+  await typed(page.locator("#search"), "[A]");
+  await unchanged("005B");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("[");
+  await expect(title).toContainText("U+0051");
+  expect(await page.locator("#canvas").boundingBox()).toEqual(stage);
+  expect(errors).toEqual([]);
+});
+
 test("hold the key and both handles of a smooth point take one length; the point can keep them even", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
