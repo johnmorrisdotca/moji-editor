@@ -10,7 +10,7 @@ if (!Number.isInteger(port) || port < 9375 || port > 9399) {
   process.exit(1);
 }
 
-const EDITS = process.env.FUDE_EDITS_DIR ?? join(ROOT, "edits");
+const EDITS = process.env.MOJI_EDITS_DIR ?? join(ROOT, "edits");
 const KEY = /^[0-9A-F]{4,6}-[A-Za-z0-9]+$/;
 const TYPES: Record<string, string> = { html: "text/html", css: "text/css", ts: "text/javascript", json: "application/json" };
 const scripts = new Map<string, { mtime: number; code: string }>();
@@ -122,8 +122,8 @@ createServer((req, res) => {
 })
   .on("error", (e: NodeJS.ErrnoException) => {
     if (e.code !== "EADDRINUSE") throw e;
-    console.log(`Fude Glyphs is already running: http://localhost:${port}`);
+    console.log(`Moji Editor is already running: http://localhost:${port}`);
   })
   .listen(port, "127.0.0.1", () => {
-    console.log(`Fude Glyphs: http://localhost:${port}   (edits are saved in ${EDITS})`);
+    console.log(`Moji Editor: http://localhost:${port}   (edits are saved in ${EDITS})`);
   });

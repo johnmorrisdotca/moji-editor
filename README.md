@@ -1,10 +1,10 @@
-# Fude Glyphs
+# Moji Editor
 
 A small glyph editor that runs on your own machine. Pick one of your fonts, see all its characters, click one, and drag its lines and curves on a large grid, as in a vector drawing program. Every change is saved as a small file that a person or a build script can read.
 
 It is made for fonts that are **drawn from code as stroked centre lines** (Asanova is the first): you edit the centre line and its stroke width, and the stroked shape is shown live in Regular and Bold. Any other TTF or OTF opens in plain **outline** mode.
 
-"Fude" (筆) is a writing brush.
+"Moji" (文字) is Japanese for letters and characters.
 
 ## Start
 
@@ -49,7 +49,7 @@ pnpm confirmed asanova            # or: node scripts/confirmed.ts asanova --json
 
 ```json
 {
-  "format": "fude-glyphs/1",
+  "format": "moji-editor/1",
   "font": "asanova",
   "weight": "Regular",
   "codepoint": "0026",
@@ -67,6 +67,7 @@ pnpm confirmed asanova            # or: node scripts/confirmed.ts asanova --json
 }
 ```
 
+- `format` is `moji-editor/1`. Files written under the tool's first name say `fude-glyphs/1`; they are the same format and are read for good.
 - `strokes`: one entry per stroked line, in the font script's order. `d` is an SVG path in the font script's own coordinates (y grows downwards; for Asanova the cap height is 0 and the baseline 700). A path keeps the script's style: `H` and `V` for level and upright lines, `Q` where a curve is still quadratic, at most two decimals.
 - `width` is the stroke width drawn in this weight; `0` means a filled shape. `weight` and `gain` are what the font script passes to `stroke()`: in Bold, `width = round(weight × gain)`, and changing the width in Bold changes `gain`.
 - `trim` is `[top, bottom]` where the stroke is cut flat, or `null`.

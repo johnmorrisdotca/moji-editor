@@ -79,7 +79,7 @@ describe("glyph documents", () => {
     doc.strokes[0] = { ...doc.strokes[0], trim: [-50, 700] } as (typeof doc.strokes)[0];
     const file = docToEdit(doc, original, meta, "2026-12-23T00:00:00.000Z");
     expect(file).toMatchObject({
-      format: "fude-glyphs/1",
+      format: "moji-editor/1",
       font: "asanova",
       weight: "Regular",
       codepoint: "0026",
@@ -252,8 +252,8 @@ describe("versions of a glyph", () => {
     expect(glyphState([file(720, { tags: [tag("a", 720), tag("b", 725)], chosen: "b" })])).toBe("changed");
   });
 
-  it("reads a file written before tags existed as a draft", () => {
-    const old = JSON.parse(JSON.stringify(docToEdit(moved(720), original, meta, "now"))) as EditFile;
+  it("reads a file written before tags existed, under the tool's first name, as a draft", () => {
+    const old = { ...JSON.parse(JSON.stringify(docToEdit(moved(720), original, meta, "now"))), format: "fude-glyphs/1" } as EditFile;
     expect(old.tags).toBeUndefined();
     expect(glyphState([old])).toBe("draft");
     expect(docFromEdit(old)).toEqual(moved(720));

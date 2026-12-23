@@ -8,7 +8,7 @@ if (!font || !/^[a-z0-9-]+$/.test(font) || (flag && flag !== "--json")) {
   process.exit(1);
 }
 
-const dir = join(process.env.FUDE_EDITS_DIR ?? join(import.meta.dirname, "..", "edits"), font);
+const dir = join(process.env.MOJI_EDITS_DIR ?? join(import.meta.dirname, "..", "edits"), font);
 const files = existsSync(dir)
   ? readdirSync(dir)
       .filter((f) => f.endsWith(".json"))

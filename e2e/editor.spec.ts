@@ -5,7 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { angleBetween, isLine, lineAngle, parsePath, pointOnSegment, segmentCount, segmentNodes } from "../src/geometry.ts";
 
 const EDITS = "test-results/edits";
-const SHOTS = process.env.FUDE_SHOTS ?? "test-results/shots";
+const SHOTS = process.env.MOJI_SHOTS ?? "test-results/shots";
 const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
 
 async function client(page: Page, x: number, y: number) {
@@ -466,6 +466,17 @@ test("every character opens in the font's one view, and a view set by hand is ke
   await page.reload();
   await expect(page.locator("#glyph-title")).toContainText("U+30A2");
   expect(await look(), "by hand after a reload").toEqual(byHand);
+  await page.evaluate(() => {
+    localStorage.setItem("fude-view-asanova", localStorage.getItem("moji-view-asanova") as string);
+    localStorage.removeItem("moji-view-asanova");
+  });
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+30A2");
+  expect(await look(), "a view kept under the tool's first name").toEqual(byHand);
+  expect(await page.evaluate(() => [localStorage.getItem("fude-view-asanova"), typeof localStorage.getItem("moji-view-asanova")])).toEqual([
+    null,
+    "string",
+  ]);
   await page.getByRole("button", { name: "Fit 0" }).click();
   expect(await look()).toEqual(shared);
   await open("0057", "Regular");
@@ -639,7 +650,7 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   await expect(page.locator("#grid .cell:not(.edited)")).toHaveCount(0);
   await page.locator("#filters").getByRole("button", { name: "All" }).click();
 
-  const env = { ...process.env, FUDE_EDITS_DIR: EDITS };
+  const env = { ...process.env, MOJI_EDITS_DIR: EDITS };
   const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "asanova", "--json"], { env, encoding: "utf8" }));
   expect(list.map((g: { codepoint: string; weight: string; tag: string }) => [g.codepoint, g.weight, g.tag])).toEqual([
     ["0026", "Regular", "v1"],

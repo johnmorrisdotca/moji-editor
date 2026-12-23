@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-const port = Number(process.env.FUDE_TEST_PORT);
+const port = Number(process.env.MOJI_TEST_PORT);
 if (!Number.isInteger(port) || port < 9376 || port > 9399)
-  throw new Error("Set FUDE_TEST_PORT to a port from 9376 to 9399 (pnpm test:browser uses 9376).");
+  throw new Error("Set MOJI_TEST_PORT to a port from 9376 to 9399 (pnpm test:browser uses 9376).");
 
 export default defineConfig({
   testDir: "e2e",
@@ -13,6 +13,6 @@ export default defineConfig({
     command: `node server/server.ts ${port}`,
     url: `http://localhost:${port}/api/fonts`,
     reuseExistingServer: false,
-    env: { FUDE_EDITS_DIR: "test-results/edits" },
+    env: { MOJI_EDITS_DIR: "test-results/edits" },
   },
 });

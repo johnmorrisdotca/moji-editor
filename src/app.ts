@@ -690,7 +690,7 @@ function fitView() {
 
 /** A view set by hand is kept for the font across reloads; the font's own view is the default and is not stored. */
 function rememberView() {
-  const id = `fude-view-${font.id}`;
+  const id = `moji-view-${font.id}`;
   if (handView) localStorage.setItem(id, JSON.stringify({ dx: view.x - anchorX(), y: view.y, w: view.w }));
   else localStorage.removeItem(id);
 }
@@ -913,7 +913,7 @@ async function openGlyph(k: string) {
   $("grid").querySelector(".cell.on")?.scrollIntoView({ block: "nearest" });
 }
 
-const fontFamily = (w: string) => `fude-${font.id}-${w}`;
+const fontFamily = (w: string) => `moji-${font.id}-${w}`;
 
 function block(cp: number): string {
   if ((cp >= 0x20 && cp <= 0x24f) || (cp >= 0x1e00 && cp <= 0x1eff) || (cp >= 0xfb00 && cp <= 0xfb06)) return "Latin";
@@ -966,7 +966,10 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     wantKey && font.chars.some((c) => c[1] === wantKey)
       ? wantKey
       : (keyOfCp.get(0x26) ?? keyOfCp.get(0x41) ?? (font.chars.find((c) => c[0] > 0x20)?.[1] as string));
-  const held = JSON.parse(localStorage.getItem(`fude-view-${id}`) ?? "null");
+  const before = localStorage.getItem(`fude-view-${id}`);
+  if (before) localStorage.setItem(`moji-view-${id}`, before);
+  localStorage.removeItem(`fude-view-${id}`);
+  const held = JSON.parse(localStorage.getItem(`moji-view-${id}`) ?? "null");
   await openGlyph(start);
   if (held && held.w > 0) {
     view = { x: anchorX() + held.dx, y: held.y, w: held.w, h: (held.w * svg.clientHeight) / Math.max(1, svg.clientWidth) };

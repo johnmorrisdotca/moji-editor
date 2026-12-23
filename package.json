@@ -1,9 +1,10 @@
 {
-  "name": "fude-glyphs",
+  "name": "moji-editor",
   "version": "0.1.0",
   "private": true,
   "description": "A small glyph editor for fonts drawn from code: drag the centre lines and curves of one character at a time and save the result as a file.",
   "author": "John Morris",
+  "repository": "github:johnmorrisdotca/moji-editor",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -17,7 +18,7 @@
     "lint": "biome check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "FUDE_TEST_PORT=9376 playwright test"
+    "test:browser": "MOJI_TEST_PORT=9376 playwright test"
   },
   "dependencies": {
     "opentype.js": "2.0.0"

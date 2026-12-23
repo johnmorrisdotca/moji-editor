@@ -52,7 +52,7 @@ export type Tag = Version & { name: string; at: string };
  * tags are the saved versions; chosen names the one confirmed as final for the font.
  */
 export type EditFile = Version & {
-  format: "fude-glyphs/1";
+  format: "moji-editor/1" | "fude-glyphs/1";
   font: string;
   weight: string;
   codepoint: string;
@@ -193,7 +193,7 @@ export function docToEdit(
 ): EditFile {
   const chosen = kept.tags?.some((t) => t.name === kept.chosen) ? kept.chosen : undefined;
   return {
-    format: "fude-glyphs/1",
+    format: "moji-editor/1",
     font: meta.font,
     weight: meta.weight,
     codepoint: meta.codepoint,
