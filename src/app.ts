@@ -336,7 +336,7 @@ function renderKept() {
   const s = font.store;
   const where =
     s.kind === "browser"
-      ? 'Kept in this browser only, on this computer. "Download my changes" gives you the files.'
+      ? 'Kept in this browser only. "Download my changes" gives you the files.'
       : s.kind === "folder"
         ? `${s.made ? "Kept" : "Will be kept"} in the font's own folder: ${s.where}${s.made ? "" : " (made on the first save)"}`
         : s.kind === "legacy"

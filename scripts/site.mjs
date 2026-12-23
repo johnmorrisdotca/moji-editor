@@ -86,7 +86,7 @@ tryPage = swap(
   tryPage,
   '<header id="bar">',
   `<div id="site-bar">
-      <a id="site-home" href="./" data-site="pageDemo"></a>
+      <a id="site-home" href="./" data-site="home"></a>
       <span id="site-note" data-site="nothingSent"></span>
       <button type="button" id="site-download" data-site="download"></button>
       <button type="button" id="site-again" data-site="again"></button>

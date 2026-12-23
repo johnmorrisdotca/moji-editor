@@ -34,7 +34,7 @@ $("site-download").addEventListener("click", async () => {
 });
 
 $("site-again").addEventListener("click", async () => {
-  if ((await ask(WORDS.againAsk as string, [WORDS.againYes as string, "Cancel"])) !== WORDS.againYes) return;
+  if ((await ask(WORDS.againAsk as string, [WORDS.againYes as string, WORDS.cancel as string])) !== WORDS.againYes) return;
   await kept.clear();
   for (const key of Object.keys(localStorage)) if (/^moji-(?!editor\.)/.test(key)) localStorage.removeItem(key);
   history.replaceState(null, "", location.pathname + location.search);
@@ -45,10 +45,12 @@ $<HTMLInputElement>("files-pick").addEventListener("change", async (e) => {
   const input = e.target as HTMLInputElement;
   const { added, said } = await addFiles([...(input.files ?? [])]);
   input.value = "";
-  $("add-said").textContent = said.join(" ");
+  const told = said.map((s) => (WORDS[s.key as string] as string).replace(/\{(\w+)\}/g, (_, k: string) => s[k] as string)).join(" ");
+  $("add-said").textContent = told;
+  $("add-said").lang = lang;
   if (!added) return;
   // The page reads its fonts again, with the new one open. What went wrong with the others is said after.
-  if (said.length) sessionStorage.setItem("moji-said", said.join(" "));
+  if (told) sessionStorage.setItem("moji-said", told);
   history.replaceState(null, "", `${location.pathname}${location.search}#${added}`);
   location.reload();
 });

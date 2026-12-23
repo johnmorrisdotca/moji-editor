@@ -167,20 +167,20 @@ async function writeSheet(f: Here, body: unknown) {
 }
 
 /** Keep the fonts the visitor chose. Files of one family make one font, each a weight of it. */
-export async function addFiles(files: File[]): Promise<{ added: string; said: string[] }> {
+export async function addFiles(files: File[]): Promise<{ added: string; said: Record<string, string>[] }> {
   await ready;
   const families = new Map<string, OwnFont["weights"]>();
-  const said: string[] = [];
+  const said: Record<string, string>[] = [];
   for (const file of files.slice(0, 20)) {
     try {
       const bytes = await file.arrayBuffer();
       const { family, weight } = readChosen(bytes, file.name);
       const weights = families.get(family) ?? {};
-      if (weights[weight]) said.push(`${file.name}: ${family} already has a ${weight}, so this one was left out.`);
+      if (weights[weight]) said.push({ key: "taken", file: file.name, family, weight });
       else weights[weight] = { file: file.name, bytes };
       families.set(family, weights);
     } catch {
-      said.push(`${file.name} could not be read as a font, so it was not added.`);
+      said.push({ key: "cantRead", file: file.name });
     }
   }
   let added = "";

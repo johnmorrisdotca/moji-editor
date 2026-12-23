@@ -14,7 +14,7 @@ export const WORDS = {
     pageDocs: "Docs",
     pageAsanova: "Asanova",
     tryIt: "Try the editor",
-    here: "This is the whole editor, open on Asanova. Nothing to install, and nothing you do is uploaded: your changes stay in this browser.",
+    here: "This is the whole editor, open on Asanova. Nothing to install.",
     full: "Full window",
     phone: "The editor needs a large screen. Open this page on a computer to use it.",
     frame: "Moji Editor, open on the Asanova font",
@@ -47,6 +47,7 @@ export const WORDS = {
     asanova: "Asanova, the font on this page",
     source: "The source on GitHub",
     // try.html
+    home: "About Moji Editor",
     nothingSent: "Nothing is uploaded. Your changes, and any font you add, stay in this browser.",
     download: "Download my changes",
     again: "Start again",
@@ -56,6 +57,9 @@ export const WORDS = {
     filesTab: "Your files",
     filesHint: "Choose .ttf or .otf files from your computer. They are read inside this page and are not sent anywhere.",
     filesChoose: "Font files",
+    cancel: "Cancel",
+    cantRead: "{file} could not be read as a font, so it was not added.",
+    taken: "{file}: {family} already has a {weight}, so this one was left out.",
   },
   ja: {
     pitch: "コードで描くフォントのための、小さなオープンソースのエディターです。",
@@ -67,7 +71,7 @@ export const WORDS = {
     pageDocs: "ドキュメント",
     pageAsanova: "Asanova",
     tryIt: "エディターを試す",
-    here: "これはエディターそのもので、Asanova フォントを開いています。インストールはいりません。何もアップロードせず、変更した内容はこのブラウザーに残ります。",
+    here: "これはエディターそのもので、Asanova フォントを開いています。インストールはいりません。",
     full: "画面いっぱいで開く",
     phone: "エディターには広い画面が必要です。使うときは、パソコンでこのページを開いてください。",
     frame: "Asanova フォントを開いた Moji Editor",
@@ -85,20 +89,21 @@ export const WORDS = {
       "インストールしたエディターは、パソコンの中のフォントのフォルダーを開き、作業もそこに保存します。Node 24 以降と pnpm が必要です。",
     ownRun: "そのあと http://localhost:9375 を開いて、「Add font」（フォントを追加）を選びます。",
     fonts: "フォントはあなたのもの",
-    fontsSite: "このページの「Add font」は、選んだ .ttf や .otf のファイルをブラウザーの中で読みます。どこにも送りません。",
+    fontsSite: "このページの「Add font」は、選んだ .ttf や .otf のファイルをブラウザーの中で読み込みます。どこにも送りません。",
     fontsOwn:
       "インストールしたエディターは、自分のパソコンからの接続だけを受け付けます。フォントのフォルダーでは moji-editor/ の中にだけ書き込みます。フォントのプログラムは、自分のフォント一覧で許可した場合にだけ実行します。",
     kept: "作業の保存先",
     keptSite:
-      "このページでは、このブラウザーに保存します。「変更をダウンロード」を押すと、エディターがフォントの moji-editor/ フォルダーに書くのと同じファイルを、ZIP にまとめて受け取れます。「最初からやり直す」で消せます。",
+      "このページでは、このブラウザーに保存します。「変更をダウンロード」を押すと、エディターがフォントの moji-editor/ フォルダーに書くのと同じファイルを、ZIP にまとめて受け取れます。保存した内容は「最初からやり直す」で消せます。",
     keptOwn:
-      "インストールした場合は、フォントのリポジトリの中の moji-editor フォルダーに保存するので、フォントと一緒にコミットできます。エディターはフォントをビルドしません。変更は、ご自身かフォントのビルドで元データに反映します。",
+      "インストールした場合は、フォントのリポジトリの中の moji-editor フォルダーに保存するので、フォントと一緒にコミットできます。エディターはフォントをビルドしません。変更を元データに反映するのは、ご自身か、フォントのビルドです。",
     more: "ガイドと Asanova",
     guideStart: "はじめに",
     guideUse: "エディターの使い方",
     guideFiles: "フォントとファイル",
     asanova: "このページのフォント Asanova",
     source: "GitHub のソースコード",
+    home: "Moji Editor について",
     nothingSent: "何もアップロードしません。変更した内容と追加したフォントは、このブラウザーに残ります。",
     download: "変更をダウンロード",
     again: "最初からやり直す",
@@ -107,7 +112,10 @@ export const WORDS = {
     againYes: "すべて消す",
     filesTab: "自分のファイル",
     filesHint: "パソコンの中の .ttf や .otf のファイルを選んでください。このページの中で読み込み、どこにも送りません。",
-    filesChoose: "フォントのファイル",
+    filesChoose: "フォントファイル",
+    cancel: "やめる",
+    cantRead: "{file} はフォントとして読み込めなかったので、追加していません。",
+    taken: "{file}：{family} にはすでに {weight} があるので、追加していません。",
   },
 };
 
@@ -124,7 +132,7 @@ export const PAGES = {
       name: "Moji Editor",
       what: "コードで描くフォントの文字エディター",
       description:
-        "Moji Editor は、コードで描くフォントのための無料のオープンソースの文字エディターです。Asanova フォントを使ってブラウザーで試すことも、自分のパソコンで動かすこともできます。",
+        "Moji Editor は、コードで描くフォント向けの、無料でオープンソースの文字エディターです。Asanova フォントを使ってブラウザーで試すことも、自分のパソコンで動かすこともできます。",
     },
   },
 };

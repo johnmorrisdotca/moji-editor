@@ -161,7 +161,8 @@ test("Start again clears the changes, asked first", async ({ page }) => {
   await page.locator("#site-again").click();
   await page.locator("#ask").getByRole("button", { name: "Clear everything" }).click();
   await expect(page.locator("#glyph-title")).toContainText("Asanova Regular");
-  await page.goto("try.html#asanova/Regular/0041");
+  await page.locator('#grid .cell[title="U+0041"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
   await expect.poll(() => path(page)).toBe(before);
   expect((await kept(page)).filter((k) => k.includes("glyphs"))).toEqual([]);
 });
