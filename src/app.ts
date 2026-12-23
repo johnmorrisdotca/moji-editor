@@ -52,6 +52,8 @@ let ghostText = "";
 let ghostMode: "behind" | "beside" = "beside";
 let ghostPlaced: { char: string; dx: number; doc: M.Doc }[] = [];
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
+let frame = { y0: 0, y1: 700 };
+let handView = false;
 let showFill = true;
 let showBuilt = false;
 let snap = true;
@@ -568,20 +570,57 @@ async function saveNow() {
   renderChrome();
 }
 
-function fitView() {
+const besideGhosts = () => ghostMode === "beside" && ghostText.trim() !== "";
+
+function edges(): { left: number; advance: number; box: G.Box | null } {
   const d = doc();
   const m = M.docMetrics(d);
-  const left = d.mode === "outline" ? 0 : m.box ? m.box.x0 - d.sides[0] : 0;
-  let box: G.Box = { x0: left, y0: 0, x1: left + Math.max(m.advance, font.upm * 0.3), y1: font.baseline };
-  box = G.unionBox(box, m.box) as G.Box;
+  return { left: d.mode === "outline" ? 0 : m.box ? m.box.x0 - d.sides[0] : 0, advance: m.advance, box: m.box };
+}
+
+/** The x that stays at one place on screen from character to character: the left edge, or the middle of the advance. */
+function anchorX(): number {
+  const e = edges();
+  return besideGhosts() ? e.left : e.left + e.advance / 2;
+}
+
+/** The font's own view: the same scale and guide heights for every character and weight. */
+function fitView() {
+  const pad = (frame.y1 - frame.y0) * 0.05;
+  const vh = frame.y1 - frame.y0 + pad * 2;
+  const vw = (vh * svg.clientWidth) / Math.max(1, svg.clientHeight);
+  const e = edges();
+  const leftFirst = besideGhosts() || e.advance + pad * 2 > vw;
+  view = { x: leftFirst ? e.left - pad : e.left + e.advance / 2 - vw / 2, y: frame.y0 - pad, w: vw, h: vh };
+  handView = false;
+}
+
+function fitGlyph() {
+  const e = edges();
+  let box: G.Box = { x0: e.left, y0: 0, x1: e.left + Math.max(e.advance, font.upm * 0.3), y1: font.baseline };
+  box = G.unionBox(box, e.box) as G.Box;
   const pad = font.upm * 0.16;
   const w = box.x1 - box.x0 + pad * 2;
   const h = box.y1 - box.y0 + pad * 2;
   const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
   const vw = Math.max(w, h * aspect);
   const vh = vw / aspect;
-  const besideGhosts = ghostMode === "beside" && ghostText.trim() !== "";
-  view = { x: besideGhosts ? box.x0 - pad : (box.x0 + box.x1) / 2 - vw / 2, y: (box.y0 + box.y1) / 2 - vh / 2, w: vw, h: vh };
+  view = { x: (box.x0 + box.x1) / 2 - vw / 2, y: (box.y0 + box.y1) / 2 - vh / 2, w: vw, h: vh };
+  handView = true;
+}
+
+function fontFrame(): { y0: number; y1: number } {
+  let y0 = Math.min(0, ...font.guides.map((g) => g.y));
+  let y1 = Math.max(font.baseline, ...font.guides.map((g) => g.y));
+  for (const w of font.weights) {
+    for (const g of Object.values(font.glyphs?.[w] ?? {})) {
+      const box = g.strokes ? M.docBounds(M.docFromGlyph(g)) : null;
+      if (!box) continue;
+      y0 = Math.min(y0, box.y0);
+      y1 = Math.max(y1, box.y1);
+    }
+  }
+  return { y0: Math.floor(y0), y1: Math.ceil(y1) };
 }
 
 function zoom(factor: number, at?: G.Pt) {
@@ -589,6 +628,7 @@ function zoom(factor: number, at?: G.Pt) {
   const w = Math.min(font.upm * 40, Math.max(font.upm * 0.02, view.w * factor));
   const f = w / view.w;
   view = { x: c.x - (c.x - view.x) * f, y: c.y - (c.y - view.y) * f, w, h: view.h * f };
+  handView = true;
   renderCanvas();
 }
 
@@ -598,6 +638,7 @@ async function openGlyph(k: string) {
   const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
   if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
   if (turn !== opening) return;
+  const kept = handView && docs[weight] ? view.x - anchorX() : null;
   key = k;
   docs = {};
   originals = {};
@@ -621,7 +662,8 @@ async function openGlyph(k: string) {
   docCache = new Map();
   setStatus(saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "");
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
-  fitView();
+  if (kept === null) fitView();
+  else view.x = anchorX() + kept;
   renderAll();
   $("grid").querySelector(".cell.on")?.scrollIntoView({ block: "nearest" });
 }
@@ -659,6 +701,8 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   outlineCache = {};
   docCache = new Map();
   keyOfCp = new Map(font.chars);
+  frame = fontFrame();
+  handView = false;
   weight = wantWeight && font.weights.includes(wantWeight) ? wantWeight : (font.weights[0] as string);
   for (const w of font.weights) {
     const face = new FontFace(fontFamily(w), `url(/api/fonts/${font.id}/${w}/file)`);
@@ -682,6 +726,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
 
 function setWeight(w: string) {
   if (!docs[w] || w === weight) return;
+  const kept = handView ? view.x - anchorX() : null;
   weight = w;
   if (!linked) sel = { nodes: [], seg: null, handle: null };
   pen = null;
@@ -689,6 +734,8 @@ function setWeight(w: string) {
   history.replaceState(null, "", `#${font.id}/${weight}/${key}`);
   $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   if (showBuilt) ensureOutlines(weight, [key]).then(renderCanvas);
+  if (kept === null) fitView();
+  else view.x = anchorX() + kept;
   renderAll();
 }
 
@@ -923,6 +970,7 @@ svg.addEventListener("pointermove", (e) => {
     const u = unit();
     view.x = drag.vx - (e.clientX - drag.cx) * u;
     view.y = drag.vy - (e.clientY - drag.cy) * u;
+    handView = true;
     renderCanvas();
   } else if (drag.kind === "marquee") {
     drag.end = p;
@@ -1006,6 +1054,7 @@ svg.addEventListener(
     const u = unit();
     view.x += e.deltaX * u;
     view.y += e.deltaY * u;
+    handView = true;
     renderCanvas();
   },
   { passive: false },
@@ -1210,8 +1259,13 @@ function action(a: string) {
   const one = sel.nodes.length === 1 ? (sel.nodes[0] as Ref) : null;
   if (a === "ghost-behind" || a === "ghost-beside") {
     ghostMode = a === "ghost-behind" ? "behind" : "beside";
+    if (!handView) fitView();
     renderCanvas();
     return renderChrome();
+  }
+  if (a === "fit-glyph") {
+    fitGlyph();
+    return renderCanvas();
   }
   if (a === "pivot-start" || a === "pivot-end") {
     pivotEnd = a === "pivot-end";
@@ -1307,7 +1361,7 @@ function pasteInto(replace: boolean) {
   sel = { nodes: [], seg: null, handle: null };
   $<HTMLDialogElement>("paste").close();
   touch();
-  fitView();
+  if (!handView) fitView();
   renderCanvas();
 }
 
@@ -1375,6 +1429,7 @@ $("linked").addEventListener("change", () => {
 $("preview-text").addEventListener("input", renderPreview);
 $("ghosts").addEventListener("input", () => {
   ghostText = $<HTMLInputElement>("ghosts").value;
+  if (!handView) fitView();
   renderCanvas();
 });
 $("tool-select").addEventListener("click", () => setTool("select"));
@@ -1404,6 +1459,10 @@ window.addEventListener("beforeunload", () => {
 });
 new ResizeObserver(() => {
   if (!docs[weight]) return;
+  if (!handView) {
+    fitView();
+    return renderCanvas();
+  }
   const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
   const cy = view.y + view.h / 2;
   view.h = view.w / aspect;

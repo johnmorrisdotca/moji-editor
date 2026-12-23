@@ -395,3 +395,85 @@ for (const width of [1600, 1200]) {
     expect(await boxes()).toEqual(before);
   });
 }
+
+test("every character opens in the font's one view, and a view set by hand is kept until Fit", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const look = () =>
+    page.evaluate(() => {
+      const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
+      const round = (v: number) => Math.round(v * 100) / 100;
+      const top = (e: Element | null) => round((e as Element).getBoundingClientRect().top);
+      return {
+        cap: top(svg.querySelector('line.guide[y1="0"]')),
+        guides: [...svg.querySelectorAll("line.guide")].map(top),
+        scale: round((svg.getBoundingClientRect().height / svg.viewBox.baseVal.height) * 1000),
+        left: round((svg.querySelector("line.metric") as Element).getBoundingClientRect().left),
+      };
+    });
+  const open = async (cp: string, weight?: string) => {
+    await page.locator(`#grid .cell[title="U+${cp}"]`).click();
+    await expect(page.locator("#glyph-title")).toContainText(`U+${cp}`);
+    if (!weight) return;
+    await page.locator("#weights").getByRole("button", { name: weight }).click();
+    await expect(page.locator("#glyph-title")).toContainText(weight);
+  };
+
+  const shared = await look();
+  expect(shared.guides).toHaveLength(7);
+  expect(shared.guides[6] - shared.cap).toBeGreaterThan(350);
+  for (const weight of ["Regular", "Bold"]) {
+    for (const cp of ["0057", "004D", "0048", "0026", "30A2"]) {
+      await open(cp, weight);
+      expect(await look(), `${cp} ${weight}`).toEqual(shared);
+      if (weight === "Regular" && cp === "0057") await shot(page, "16-shared-view-W.png");
+      if (weight === "Regular" && cp === "004D") await shot(page, "17-shared-view-M.png");
+    }
+  }
+
+  await open("0057", "Regular");
+  await page.keyboard.press("=");
+  await page.keyboard.press("=");
+  const byHand = await look();
+  expect(byHand.scale).toBeGreaterThan(shared.scale * 1.5);
+  for (const [cp, weight] of [
+    ["004D", "Regular"],
+    ["0026", "Bold"],
+    ["30A2", "Bold"],
+  ] as const) {
+    await open(cp, weight);
+    expect(await look(), `${cp} ${weight} by hand`).toEqual(byHand);
+  }
+  await page.getByRole("button", { name: "Fit 0" }).click();
+  expect(await look()).toEqual(shared);
+  await open("0057", "Regular");
+  expect(await look()).toEqual(shared);
+
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Fit this glyph" }).click();
+  expect(await look()).not.toEqual(shared);
+  await page.keyboard.press("0");
+  expect(await look()).toEqual(shared);
+
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await open("004D", "Bold");
+  const narrow = await look();
+  await open("0057", "Bold");
+  expect(await look()).toEqual(narrow);
+  await shot(page, "18-shared-view-W-bold-1200px.png");
+
+  for (const name of ["Michroma JP", "Kamon Crests"]) {
+    await page.getByRole("button", { name }).click();
+    await expect(page.locator("#glyph-title")).toContainText(name);
+    const cells = page.locator("#grid .cell");
+    await cells.nth(0).click();
+    const own = { ...(await look()), left: 0 };
+    for (const n of [1, 7, (await cells.count()) - 1]) {
+      await cells.nth(n).click();
+      await expect(cells.nth(n)).toHaveClass(/on/);
+      expect({ ...(await look()), left: 0 }, `${name} cell ${n}`).toEqual(own);
+    }
+  }
+  expect(errors).toEqual([]);
+});
