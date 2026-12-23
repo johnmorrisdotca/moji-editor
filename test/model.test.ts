@@ -4,14 +4,22 @@ import {
   boldFit,
   boldGain,
   cloneDoc,
+  confirmedGlyphs,
   copyLines,
   docFromEdit,
   docFromGlyph,
   docFromOutline,
+  docFromVersion,
   docMetrics,
   docToEdit,
+  docToVersion,
+  type EditFile,
   type GlyphData,
+  glyphState,
+  nextTagName,
   sameLines,
+  sameShape,
+  type Tag,
 } from "../src/model.ts";
 
 const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
@@ -176,5 +184,93 @@ describe("linked weights", () => {
     r.strokes.push({ contours: parsePath("M0 0 H50 V50 Z"), weight: 0, gain: null, width: 0, trim: null, m: null });
     copyLines(r, b, true);
     expect(b.strokes[3]?.width).toBe(0);
+  });
+});
+
+describe("versions of a glyph", () => {
+  const original = docFromGlyph(glyph(AMP, 105));
+  const moved = (x: number) => {
+    const doc = cloneDoc(original);
+    (doc.strokes[0]?.contours[0]?.nodes[0] as Node).x = x;
+    return doc;
+  };
+  const tag = (name: string, x: number): Tag => ({ name, at: `at ${name}`, ...docToVersion(moved(x)) });
+
+  it("keeps the original lines of the first save through later saves and through tags", () => {
+    const first = docToEdit(moved(720), original, meta, "one");
+    expect(first.original).toEqual([{ d: AMP, width: 105 }]);
+    expect("tags" in first || "chosen" in first).toBe(false);
+    const fontNow = moved(999);
+    const later = docToEdit(moved(730), fontNow, meta, "two", { original: first.original, tags: [tag("a", 720)], chosen: "a" });
+    expect(later.original).toEqual([{ d: AMP, width: 105 }]);
+    expect(later.chosen).toBe("a");
+    expect(later.strokes[0]?.d).toContain("M730");
+  });
+
+  it("keeps a tag as it was through later edits of the draft", () => {
+    const a = tag("a", 720);
+    const before = JSON.stringify(a);
+    const draft = docFromVersion(a, "skeleton");
+    (draft.strokes[0]?.contours[0]?.nodes[0] as Node).x = 750;
+    const file = docToEdit(draft, original, meta, "now", { tags: [a], chosen: "a" });
+    expect(JSON.stringify(a)).toBe(before);
+    expect(JSON.stringify(file.tags?.[0])).toBe(before);
+    expect(docFromVersion(file.tags?.[0] as Tag, "skeleton")).toEqual(moved(720));
+  });
+
+  it("does not keep a chosen name that no tag has", () => {
+    expect("chosen" in docToEdit(original, original, meta, "now", { tags: [tag("a", 720)], chosen: "gone" })).toBe(false);
+    expect("chosen" in docToEdit(original, original, meta, "now", { tags: [], chosen: "a" })).toBe(false);
+  });
+
+  it("compares shapes without the locks", () => {
+    const locked = moved(720);
+    setLocked([locked.strokes[0]?.contours[0]?.nodes[1] as Node], true);
+    expect(sameShape(docToVersion(locked), docToVersion(moved(720)))).toBe(true);
+    expect(sameShape(docToVersion(moved(721)), docToVersion(moved(720)))).toBe(false);
+    const wider = moved(720);
+    (wider.strokes[0] as (typeof wider.strokes)[0]).width = 110;
+    expect(sameShape(docToVersion(wider), docToVersion(moved(720)))).toBe(false);
+    const spaced = moved(720);
+    spaced.sides = [70, 62];
+    expect(sameShape(docToVersion(spaced), docToVersion(moved(720)))).toBe(false);
+  });
+
+  it("names the next tag", () => {
+    expect(nextTagName([[], []])).toBe("v1");
+    expect(nextTagName([[tag("v1", 1), tag("round", 2)], [tag("v2", 3)]])).toBe("v3");
+  });
+
+  it("tells untouched, draft, confirmed and changed apart", () => {
+    const file = (x: number, kept: Parameters<typeof docToEdit>[4] = {}) => docToEdit(moved(x), original, meta, "now", kept);
+    expect(glyphState([undefined, undefined])).toBe("untouched");
+    expect(glyphState([file(720), undefined])).toBe("draft");
+    expect(glyphState([file(720, { tags: [tag("a", 720)] })])).toBe("draft");
+    expect(glyphState([file(720, { tags: [tag("a", 720)], chosen: "a" }), undefined])).toBe("confirmed");
+    expect(glyphState([file(725, { tags: [tag("a", 720)], chosen: "a" })])).toBe("changed");
+    expect(glyphState([file(720, { tags: [tag("a", 720)], chosen: "a" }), file(720)])).toBe("changed");
+    expect(glyphState([file(720, { tags: [tag("a", 720), tag("b", 725)], chosen: "b" })])).toBe("changed");
+  });
+
+  it("reads a file written before tags existed as a draft", () => {
+    const old = JSON.parse(JSON.stringify(docToEdit(moved(720), original, meta, "now"))) as EditFile;
+    expect(old.tags).toBeUndefined();
+    expect(glyphState([old])).toBe("draft");
+    expect(docFromEdit(old)).toEqual(moved(720));
+    expect(confirmedGlyphs([old])).toEqual([]);
+  });
+
+  it("lists the confirmed glyphs with the chosen tag's lines and the lines they replace", () => {
+    const regular = docToEdit(moved(730), original, meta, "now", { tags: [tag("a", 720), tag("b", 725)], chosen: "a" });
+    const bold = docToEdit(moved(725), original, { ...meta, weight: "Bold" }, "now", { tags: [tag("b", 725)], chosen: "b" });
+    const undecided = docToEdit(moved(1), original, { ...meta, codepoint: "0041", char: "A" }, "now", { tags: [tag("x", 1)] });
+    const list = confirmedGlyphs([bold, undecided, regular]);
+    expect(list.map((g) => [g.codepoint, g.weight, g.tag, g.draftDiffers])).toEqual([
+      ["0026", "Regular", "a", true],
+      ["0026", "Bold", "b", false],
+    ]);
+    expect(list[0]?.strokes[0]?.d).toBe(AMP.replace("M707", "M720"));
+    expect(list[0]?.original).toEqual([{ d: AMP, width: 105 }]);
+    expect(list[0]?.confirmedAt).toBe("at a");
   });
 });

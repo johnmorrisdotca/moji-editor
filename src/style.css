@@ -6,6 +6,7 @@
   --grey: #c3c4bb;
   --panel: #ffffff;
   --line: #d9d7cc;
+  --green: #17804a;
   font:
     13px / 1.35 system-ui,
     sans-serif;
@@ -117,8 +118,16 @@ textarea {
   gap: 4px;
   align-items: center;
 }
-#revert {
+#confirm {
   margin-left: auto;
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 600;
+}
+#confirm.done {
+  background: var(--green);
+  color: #fff;
+  opacity: 1;
 }
 main {
   display: grid;
@@ -170,6 +179,19 @@ main {
 }
 .cell.on.edited::after {
   background: #ff8a70;
+}
+.cell.confirmed::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.cell.on.confirmed::before {
+  background: #6fdc9a;
 }
 #stage {
   position: relative;
@@ -265,6 +287,31 @@ h2 {
 #right .note {
   color: #5b6670;
   margin: 4px 0;
+}
+#right .ver {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#right .ver.on {
+  background: #efede3;
+}
+#right .ver .note {
+  margin: 0 0 0 auto;
+  white-space: nowrap;
+}
+#right .ver .final {
+  color: var(--green);
+  font-weight: 600;
+}
+#right [data-k="tag-name"] {
+  width: 96px;
+}
+#right .ver-actions {
+  min-height: 27px;
 }
 #right .big {
   font-size: 30px;

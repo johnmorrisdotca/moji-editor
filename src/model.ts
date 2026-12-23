@@ -37,21 +37,36 @@ export type GlyphData = {
 export type Stroke = Omit<StrokeData, "d" | "locked"> & { contours: Contour[] };
 export type Doc = { mode: "skeleton" | "outline"; strokes: Stroke[]; sides: [number, number]; advance: number | null };
 
-export type EditFile = {
+/** A glyph's lines, bearings and advance as a file holds them. */
+export type Version = {
+  strokes: (Omit<StrokeData, "m"> & { matrix?: Matrix; sourceD?: string })[];
+  sides: [number, number];
+  advance: number | null;
+};
+
+/** A named, saved version of a glyph. Later editing never changes it. */
+export type Tag = Version & { name: string; at: string };
+
+/**
+ * strokes, sides and advance are the current draft. original is the font's own lines when the glyph was first edited.
+ * tags are the saved versions; chosen names the one confirmed as final for the font.
+ */
+export type EditFile = Version & {
   format: "fude-glyphs/1";
   font: string;
   weight: string;
   codepoint: string;
   char: string;
   mode: "skeleton" | "outline";
-  strokes: (Omit<StrokeData, "m"> & { matrix?: Matrix; sourceD?: string })[];
-  sides: [number, number];
-  advance: number | null;
   linked: boolean;
   original: { d: string; width: number }[];
+  tags?: Tag[];
+  chosen?: string;
   space: { unitsPerEm: number; baseline: number; yDown: true };
   savedAt: string;
 };
+
+export type GlyphState = "untouched" | "draft" | "confirmed" | "changed";
 
 export function strokeFromData(s: StrokeData): Stroke {
   const contours = parsePath(s.d);
@@ -75,13 +90,86 @@ export function docFromOutline(d: string, advance: number): Doc {
   };
 }
 
-export function docFromEdit(e: EditFile): Doc {
+export function docFromVersion(v: Version, mode: Doc["mode"]): Doc {
   return {
-    mode: e.mode,
-    strokes: e.strokes.map((s) => strokeFromData({ ...s, m: s.matrix ?? null })),
-    sides: [...e.sides],
-    advance: e.advance,
+    mode,
+    strokes: v.strokes.map((s) => strokeFromData({ ...s, m: s.matrix ?? null })),
+    sides: [...v.sides],
+    advance: v.advance,
   };
+}
+
+export function docFromEdit(e: EditFile): Doc {
+  return docFromVersion(e, e.mode);
+}
+
+export function docToVersion(doc: Doc): Version {
+  return {
+    strokes: doc.strokes.map((s) => ({
+      d: serialisePath(s.contours),
+      width: s.width,
+      weight: s.weight,
+      gain: s.gain,
+      trim: s.trim && [...s.trim],
+      ...(lockedIndexes(s.contours).length ? { locked: lockedIndexes(s.contours) } : {}),
+      ...(s.m ? { matrix: s.m, sourceD: serialisePath(transformContours(s.contours, invertMatrix(s.m))) } : {}),
+    })),
+    sides: [...doc.sides],
+    advance: doc.advance,
+  };
+}
+
+/** True when two versions draw the same glyph. Locked points are notes for the editor and do not count. */
+export function sameShape(a: Version, b: Version): boolean {
+  const key = (v: Version) => JSON.stringify([v.strokes.map((s) => [s.d, s.width, s.weight, s.gain, s.trim]), v.sides, v.advance]);
+  return key(a) === key(b);
+}
+
+/** The next free name of the form v1, v2, … across the given lists of tags. */
+export function nextTagName(lists: Tag[][]): string {
+  const used = new Set(lists.flat().map((t) => t.name));
+  let n = 1;
+  while (used.has(`v${n}`)) n++;
+  return `v${n}`;
+}
+
+export const chosenTag = (e: Pick<EditFile, "tags" | "chosen">): Tag | undefined => e.tags?.find((t) => t.name === e.chosen);
+
+/**
+ * Where a glyph stands, from the edit files of its weights (undefined for a weight with no file):
+ * untouched; draft (edited or tagged, nothing confirmed); confirmed (every file's draft is its confirmed tag);
+ * changed (something is confirmed, and a draft has moved on from it or a weight has nothing confirmed).
+ */
+export function glyphState(files: (EditFile | undefined)[]): GlyphState {
+  const present = files.filter((f) => f !== undefined);
+  if (!present.length) return "untouched";
+  const chosen = present.map(chosenTag);
+  if (!chosen.some(Boolean)) return "draft";
+  return present.every((f, i) => chosen[i] && sameShape(f, chosen[i])) ? "confirmed" : "changed";
+}
+
+/** What the font's own session needs to apply a confirmed glyph: the chosen tag's lines, and the lines they replace. */
+export function confirmedGlyphs(files: EditFile[]) {
+  return files
+    .filter((f) => chosenTag(f))
+    .map((f) => {
+      const tag = chosenTag(f) as Tag;
+      return {
+        font: f.font,
+        codepoint: f.codepoint,
+        char: f.char,
+        weight: f.weight,
+        mode: f.mode,
+        tag: tag.name,
+        confirmedAt: tag.at,
+        draftDiffers: !sameShape(f, tag),
+        strokes: tag.strokes.map(({ locked: _, ...s }) => s),
+        sides: tag.sides,
+        advance: tag.advance,
+        original: f.original,
+      };
+    })
+    .sort((a, b) => a.codepoint.localeCompare(b.codepoint) || b.weight.localeCompare(a.weight));
 }
 
 export function cloneDoc(doc: Doc): Doc {
@@ -93,12 +181,17 @@ export function cloneDoc(doc: Doc): Doc {
   };
 }
 
+/**
+ * kept carries what a save must never lose: the original lines written by the glyph's first save, its tags and the chosen one.
+ */
 export function docToEdit(
   doc: Doc,
   original: Doc,
   meta: Pick<EditFile, "font" | "weight" | "codepoint" | "char" | "linked" | "space">,
   savedAt: string,
+  kept: Partial<Pick<EditFile, "original" | "tags" | "chosen">> = {},
 ): EditFile {
+  const chosen = kept.tags?.some((t) => t.name === kept.chosen) ? kept.chosen : undefined;
   return {
     format: "fude-glyphs/1",
     font: meta.font,
@@ -106,19 +199,11 @@ export function docToEdit(
     codepoint: meta.codepoint,
     char: meta.char,
     mode: doc.mode,
-    strokes: doc.strokes.map((s) => ({
-      d: serialisePath(s.contours),
-      width: s.width,
-      weight: s.weight,
-      gain: s.gain,
-      trim: s.trim,
-      ...(lockedIndexes(s.contours).length ? { locked: lockedIndexes(s.contours) } : {}),
-      ...(s.m ? { matrix: s.m, sourceD: serialisePath(transformContours(s.contours, invertMatrix(s.m))) } : {}),
-    })),
-    sides: doc.sides,
-    advance: doc.advance,
+    ...docToVersion(doc),
     linked: meta.linked,
-    original: original.strokes.map((s) => ({ d: serialisePath(s.contours), width: s.width })),
+    original: kept.original ?? original.strokes.map((s) => ({ d: serialisePath(s.contours), width: s.width })),
+    ...(kept.tags?.length ? { tags: kept.tags } : {}),
+    ...(chosen ? { chosen } : {}),
     space: meta.space,
     savedAt,
   };

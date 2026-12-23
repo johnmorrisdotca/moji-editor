@@ -44,6 +44,9 @@ let docs: Record<string, M.Doc> = {};
 let originals: Record<string, M.Doc> = {};
 let linked = false;
 let edits: Record<string, M.EditFile> = {};
+let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
+let picked = "";
+let tagName = "";
 let sel: { nodes: Ref[]; seg: SegRef | null; handle: HandleRef | null } = { nodes: [], seg: null, handle: null };
 let active = 0;
 let pivotEnd = false;
@@ -421,6 +424,7 @@ function renderInspector() {
     info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
   $("glyph-info").innerHTML = info;
+  $("versions").innerHTML = versionsHtml();
   $("sel").innerHTML = selectionHtml();
 
   const canApply = Boolean(reference && (sel.seg || sel.handle));
@@ -450,6 +454,8 @@ function renderInspector() {
   if (keep) (document.querySelector(`#right [data-k="${keep}"]`) as HTMLElement | null)?.focus();
 }
 
+const stateOf = (k: string) => M.glyphState(font.weights.map((w) => edits[`${k}-${w}`]));
+
 function renderChrome() {
   if (!key) return;
   for (const b of $("weights").querySelectorAll("button")) b.classList.toggle("on", b.dataset.w === weight);
@@ -467,16 +473,30 @@ function renderChrome() {
   $("link-wrap").hidden = font.weights.length < 2;
   const edited = font.weights.some((w) => edits[`${key}-${w}`]);
   $<HTMLButtonElement>("revert").disabled = !edited && !dirty;
+  const s = docs[weight] ? standing() : null;
+  $<HTMLButtonElement>("confirm").disabled = !s || s.state === "confirmed" || s.state === "untouched";
+  $("confirm").classList.toggle("done", s?.state === "confirmed");
+  $("confirm").title =
+    s?.state === "confirmed"
+      ? `“${s.chosen?.name}” is confirmed as final for the font, and the canvas shows it`
+      : "Mark the shape on the canvas as final for the font. It is saved as a version (a tag) first.";
   svg.classList.toggle("pen", tool === "pen");
   svg.classList.toggle("pan", spaceDown);
   const own = Number.parseInt(key, 16);
-  $("glyph-title").textContent = `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}`;
+  const stand =
+    s?.state === "confirmed"
+      ? `confirmed “${s.chosen?.name}”`
+      : s?.state === "changed"
+        ? `changed since “${s.chosen?.name}” was confirmed`
+        : s?.state === "draft"
+          ? "draft"
+          : "";
+  $("glyph-title").textContent = `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}${stand ? `  ·  ${stand}` : ""}`;
   for (const c of $("grid").querySelectorAll<HTMLElement>(".cell")) {
+    const state = stateOf(c.dataset.key as string);
     c.classList.toggle("on", c.dataset.key === key);
-    c.classList.toggle(
-      "edited",
-      font.weights.some((w) => edits[`${c.dataset.key}-${w}`]),
-    );
+    c.classList.toggle("edited", state === "draft" || state === "changed");
+    c.classList.toggle("confirmed", state === "confirmed" || state === "changed");
   }
 }
 
@@ -522,7 +542,7 @@ function touch() {
   renderAll();
 }
 
-async function saveNow() {
+async function saveNow(note?: string) {
   clearTimeout(saveTimer);
   if (!dirty) return;
   dirty = false;
@@ -535,7 +555,8 @@ async function saveNow() {
     const o = originals[w];
     if (!d || !o) continue;
     const unchanged = JSON.stringify(d) === JSON.stringify(o);
-    if (unchanged && !edits[`${k}-${w}`]) continue;
+    const v = versions[w];
+    if (unchanged && !edits[`${k}-${w}`] && !v?.tags.length) continue;
     const file = M.docToEdit(
       d,
       o,
@@ -548,6 +569,7 @@ async function saveNow() {
         space: { unitsPerEm: font.upm, baseline: font.baseline, yDown: true },
       },
       stamp,
+      { original: edits[`${k}-${w}`]?.original, tags: v?.tags, chosen: v?.chosen ?? undefined },
     );
     edits[`${k}-${w}`] = file;
     const body = JSON.stringify(file);
@@ -562,7 +584,8 @@ async function saveNow() {
   }
   try {
     await Promise.all(jobs);
-    if (!dirty) setStatus(jobs.length ? `Saved ${new Date().toLocaleTimeString()} · edits/${font.id}/${k}-${weight}.json` : "");
+    if (!dirty)
+      setStatus(jobs.length ? `${note ?? `Saved ${new Date().toLocaleTimeString()}`} · edits/${font.id}/${k}-${weight}.json` : "");
   } catch (e) {
     setStatus(`Could not save: ${(e as Error).message}`);
   }
@@ -631,6 +654,159 @@ function zoom(factor: number, at?: G.Pt) {
   renderCanvas();
 }
 
+const tagWeights = () => (linked ? font.weights.filter((w) => docs[w] && versions[w]) : [weight]);
+const pickedTag = () => (picked.startsWith("tag:") ? versions[weight]?.tags.find((t) => t.name === picked.slice(4)) : undefined);
+
+/** Where the glyph on the canvas stands: "" untouched, or draft, confirmed, changed. */
+function standing(): { state: M.GlyphState; chosen?: M.Tag; same?: M.Tag; original: boolean } {
+  const v = versions[weight];
+  const cur = M.docToVersion(doc());
+  const chosen = v?.tags.find((t) => t.name === v.chosen);
+  const same = v?.tags.find((t) => M.sameShape(t, cur));
+  const original = Boolean(originals[weight] && M.sameShape(M.docToVersion(originals[weight]), cur));
+  const touched = dirty || Boolean(v?.tags.length) || font.weights.some((w) => edits[`${key}-${w}`]);
+  const state = chosen ? (M.sameShape(chosen, cur) ? "confirmed" : "changed") : touched ? "draft" : "untouched";
+  return { state, chosen, same, original };
+}
+
+function versionsChanged(note: string) {
+  dirty = true;
+  renderAll();
+  saveNow(note);
+}
+
+function addTag(name: string, confirmed: boolean): boolean {
+  const ws = tagWeights();
+  if (!name || name.length > 40) {
+    setStatus("A version's name is 1 to 40 characters.");
+    return false;
+  }
+  if (ws.some((w) => versions[w]?.tags.some((t) => t.name === name))) {
+    setStatus(`There is already a version named “${name}”. Type another name.`);
+    return false;
+  }
+  const at = new Date().toISOString();
+  for (const w of ws) {
+    const v = versions[w] as (typeof versions)[string];
+    v.tags.push({ name, at, ...M.docToVersion(docs[w] as M.Doc) });
+    if (confirmed) v.chosen = name;
+  }
+  tagName = "";
+  versionsChanged(confirmed ? `Tagged “${name}” and confirmed` : `Tagged “${name}”`);
+  return true;
+}
+
+const freeName = () => M.nextTagName(Object.values(versions).map((v) => v.tags));
+
+/** Makes a tag the one that is final for the font, or with null takes that mark off the named tag. */
+function choose(name: string, on: boolean) {
+  for (const w of tagWeights()) {
+    const v = versions[w] as (typeof versions)[string];
+    if (on && v.tags.some((t) => t.name === name)) v.chosen = name;
+    if (!on && v.chosen === name) v.chosen = null;
+  }
+  versionsChanged(on ? `Confirmed “${name}”` : `“${name}” is no longer confirmed`);
+}
+
+/** The top bar's Confirm: the shape on the canvas becomes the confirmed one, tagged first when no tag holds it yet. */
+function confirmNow() {
+  const s = standing();
+  if (s.state === "confirmed") return;
+  if (s.same) choose(s.same.name, true);
+  else addTag(tagName.trim() || freeName(), true);
+}
+
+function startAgain() {
+  const tag = pickedTag();
+  if (picked !== "original" && !tag) return;
+  const label = tag ? `“${tag.name}”` : "Original";
+  const s = standing();
+  if (!s.same && !s.original) {
+    const name = prompt(
+      `The current draft is in no version yet.\nType a name to keep it as a version before starting again from ${label}, or empty the box to drop it.`,
+      freeName(),
+    );
+    if (name === null) return;
+    if (name.trim() && !addTag(name.trim(), false)) return;
+  }
+  pushUndo();
+  for (const w of tagWeights()) {
+    const from = tag ? versions[w]?.tags.find((t) => t.name === tag.name) : originals[w] && M.docToVersion(originals[w]);
+    if (from && docs[w]) docs[w] = M.docFromVersion(structuredClone(from), docs[w].mode);
+  }
+  sel = { nodes: [], seg: null, handle: null };
+  active = 0;
+  pen = null;
+  picked = "";
+  touch();
+  setStatus(`Started again from ${label}`);
+}
+
+function renameTag() {
+  const tag = pickedTag();
+  if (!tag) return;
+  const old = tag.name;
+  const name = prompt(`New name for “${old}”`, old)?.trim();
+  if (!name || name === old) return;
+  const ws = tagWeights();
+  if (name.length > 40 || ws.some((w) => versions[w]?.tags.some((t) => t.name === name)))
+    return setStatus(`There is already a version named “${name}”, or the name is over 40 characters.`);
+  for (const w of ws) {
+    const v = versions[w] as (typeof versions)[string];
+    for (const t of v.tags) if (t.name === old) t.name = name;
+    if (v.chosen === old) v.chosen = name;
+  }
+  picked = `tag:${name}`;
+  versionsChanged(`Renamed “${old}” to “${name}”`);
+}
+
+function deleteTag() {
+  const tag = pickedTag();
+  if (!tag) return;
+  const final = versions[weight]?.chosen === tag.name;
+  if (!confirm(`Delete the version “${tag.name}”${final ? ", which is the confirmed one" : ""}? The draft on the canvas stays.`)) return;
+  for (const w of tagWeights()) {
+    const v = versions[w] as (typeof versions)[string];
+    v.tags = v.tags.filter((t) => t.name !== tag.name);
+    if (v.chosen === tag.name) v.chosen = null;
+  }
+  picked = "";
+  versionsChanged(`Deleted the version “${tag.name}”`);
+}
+
+function versionsHtml(): string {
+  const v = versions[weight];
+  if (!v) return "";
+  if (picked.startsWith("tag:") && !pickedTag()) picked = "";
+  const s = standing();
+  const row = (value: string, body: string, cls = "") =>
+    `<label class="ver${picked === value ? " on" : ""}${cls}"><input type="radio" name="ver" data-k="pick" value="${esc(value)}" ${picked === value ? "checked" : ""}/>${body}</label>`;
+  const when = (at: string) =>
+    new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  let out = row("original", `<span>Original</span><span class="note">the font's own drawing</span>`);
+  for (const t of v.tags)
+    out += row(
+      `tag:${t.name}`,
+      `<b>${esc(t.name)}</b>${v.chosen === t.name ? '<span class="final">confirmed</span>' : ""}<span class="note">${esc(when(t.at))}</span>`,
+      v.chosen === t.name ? " chosen" : "",
+    );
+  const where = s.same ? `same as “${esc(s.same.name)}”` : s.original ? "same as Original" : "not in a version yet";
+  out += row("", `<span>Current draft</span><span class="note">${where}</span>`);
+  out += `<div class="fields"><input type="text" data-k="tag-name" value="${esc(tagName)}" placeholder="${esc(freeName())}" maxlength="40" aria-label="Name for a new version"/><button type="button" data-a="tag" ${s.same ? "disabled" : ""} title="Save the current draft as a named version">Tag</button><button type="button" data-a="tag-confirm" ${s.state === "confirmed" ? "disabled" : ""} title="Save the current draft as a version and mark it as final for the font">Tag and confirm</button></div>`;
+  const tag = pickedTag();
+  out += '<div class="fields ver-actions">';
+  if (picked === "original") out += '<button type="button" data-a="ver:start">Start again from Original</button>';
+  else if (tag) {
+    out += `<button type="button" data-a="ver:start">Start again from “${esc(tag.name)}”</button>`;
+    out +=
+      v.chosen === tag.name
+        ? '<button type="button" data-a="ver:unconfirm">Unconfirm</button>'
+        : '<button type="button" data-a="ver:confirm">Confirm</button>';
+    out += '<button type="button" data-a="ver:rename">Rename</button><button type="button" data-a="ver:delete">Delete</button>';
+  } else out += '<span class="note">Pick Original or a version to start again from it, confirm, rename or delete it.</span>';
+  return `${out}</div>`;
+}
+
 async function openGlyph(k: string) {
   await saveNow();
   const turn = ++opening;
@@ -641,12 +817,16 @@ async function openGlyph(k: string) {
   key = k;
   docs = {};
   originals = {};
+  versions = {};
+  picked = "";
+  tagName = "";
   for (const w of font.weights) {
     const o = originalDoc(w, k);
     if (!o) continue;
     originals[w] = o;
     const e = edits[`${k}-${w}`];
     docs[w] = e ? M.docFromEdit(e) : M.cloneDoc(o);
+    versions[w] = { tags: structuredClone(e?.tags ?? []), chosen: e?.chosen ?? null };
   }
   if (!docs[weight]) weight = font.weights.find((w) => docs[w]) ?? weight;
   const saved = font.weights.map((w) => edits[`${k}-${w}`]).find(Boolean);
@@ -677,13 +857,14 @@ function block(cp: number): string {
 
 function renderGrid() {
   const present = new Set(font.chars.map((c) => block(c[0])));
-  const names = ["All", ...["Latin", "Kana", "Other"].filter((b) => present.has(b) && present.size > 1), "Edited"];
+  const names = ["All", ...["Latin", "Kana", "Other"].filter((b) => present.has(b) && present.size > 1), "Draft", "Confirmed"];
   $("filters").innerHTML = names
     .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}">${n}</button>`)
     .join("");
   const shown = font.chars.filter(([cp, k]) => {
     if (filter === "All") return true;
-    if (filter === "Edited") return font.weights.some((w) => edits[`${k}-${w}`]);
+    if (filter === "Draft") return ["draft", "changed"].includes(stateOf(k));
+    if (filter === "Confirmed") return ["confirmed", "changed"].includes(stateOf(k));
     return block(cp) === filter;
   });
   $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
@@ -1221,6 +1402,15 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   const before = snapshot();
   const one = sel.nodes.length === 1 ? nodeAt(sel.nodes[0] as Ref) : null;
   if (k === "ghosts") return;
+  if (k === "tag-name") {
+    tagName = input.value;
+    return;
+  }
+  if (k === "pick") {
+    picked = input.value;
+    input.blur();
+    return renderInspector();
+  }
   if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
   if ((k === "x" || k === "y") && one?.locked) return renderInspector();
   if ((k === "x" || k === "y") && one) G.moveNode(one, k === "x" ? v - one.x : 0, k === "y" ? v - one.y : 0);
@@ -1273,6 +1463,17 @@ function action(a: string) {
   if (a === "fit-glyph") {
     fitGlyph();
     return renderCanvas();
+  }
+  if (a === "tag" || a === "tag-confirm") {
+    addTag(tagName.trim() || freeName(), a === "tag-confirm");
+    return;
+  }
+  if (a === "ver:start") return startAgain();
+  if (a === "ver:rename") return renameTag();
+  if (a === "ver:delete") return deleteTag();
+  if (a === "ver:confirm" || a === "ver:unconfirm") {
+    const tag = pickedTag();
+    return tag ? choose(tag.name, a === "ver:confirm") : undefined;
   }
   if (a === "pivot-start" || a === "pivot-end") {
     pivotEnd = a === "pivot-end";
@@ -1375,7 +1576,9 @@ function pasteInto(replace: boolean) {
 async function revert() {
   if (
     !confirm(
-      `Delete the saved edit of ${String.fromCodePoint(Number.parseInt(key, 16))} (all weights) and go back to the font's own drawing?`,
+      `Delete the saved edit of ${String.fromCodePoint(Number.parseInt(key, 16))} (all weights)${
+        Object.values(versions).some((v) => v.tags.length) ? ", WITH ITS TAGGED VERSIONS," : ""
+      } and go back to the font's own drawing?`,
     )
   )
     return;
@@ -1459,6 +1662,7 @@ $("zoom-fit").addEventListener("click", () => {
   renderCanvas();
 });
 $("revert").addEventListener("click", revert);
+$("confirm").addEventListener("click", confirmNow);
 $("paste-replace").addEventListener("click", () => pasteInto(true));
 $("paste-add").addEventListener("click", () => pasteInto(false));
 window.addEventListener("beforeunload", () => {

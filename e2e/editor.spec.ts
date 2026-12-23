@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -481,5 +482,158 @@ test("every character opens in the font's one view, and a view set by hand is ke
       expect({ ...(await look()), left: 0 }, `${name} cell ${n}`).toEqual(own);
     }
   }
+  expect(errors).toEqual([]);
+});
+
+test("tag versions of a glyph, confirm one as final, start again from another, and find it all after a reload", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const title = page.locator("#glyph-title");
+  const status = page.locator("#status");
+  const confirm = page.locator("#confirm");
+  const cell = page.locator('#grid .cell[title="U+0026"]');
+  const rows = page.locator("#versions .ver");
+  const pick = (name: string | RegExp) => rows.filter({ hasText: name }).click();
+  const act = (name: string | RegExp) => page.locator("#versions").getByRole("button", { name, exact: true }).click();
+  const saved = (w = "Regular") => JSON.parse(readFileSync(join(EDITS, "asanova", `0026-${w}.json`), "utf8"));
+  const A = AMP.replace("M707 653", "M720 640");
+  const B = AMP.replace("M707 653", "M690 660");
+
+  await expect(confirm).toBeDisabled();
+  await expect(rows).toHaveText([/Original/, /Current draft.*same as Original/]);
+  await dragOn(page, [707, 653], [720, 640]);
+  await expect(title).toContainText("draft");
+  await expect(status).toContainText("Saved");
+  await expect(cell).toHaveClass(/edited/);
+  await expect(cell).not.toHaveClass(/confirmed/);
+  await expect(rows.last()).toContainText("not in a version yet");
+
+  await page.locator('[data-k="tag-name"]').fill("a");
+  await act("Tag and confirm");
+  await expect(status).toContainText("Tagged “a” and confirmed");
+  await expect(title).toContainText("confirmed “a”");
+  await expect(cell).toHaveClass(/confirmed/);
+  await expect(cell).not.toHaveClass(/edited/);
+  await expect(confirm).toBeDisabled();
+  await expect(confirm).toHaveClass(/done/);
+  for (const w of ["Regular", "Bold"]) {
+    expect(saved(w).chosen).toBe("a");
+    expect(saved(w).tags.map((t: { name: string }) => t.name)).toEqual(["a"]);
+    expect(saved(w).original[0].d).toBe(AMP);
+  }
+  expect(saved().tags[0].strokes[0].d).toBe(A);
+
+  await pick("Original");
+  await act("Start again from Original");
+  expect(await path(page)).toBe(AMP);
+  await expect(title).toContainText("changed since “a” was confirmed");
+  await expect(status).toContainText("Saved");
+  await expect(cell).toHaveClass(/edited/);
+  await expect(cell).toHaveClass(/confirmed/);
+  await dragOn(page, [707, 653], [690, 660]);
+  await page.locator('[data-k="tag-name"]').fill("b");
+  await act("Tag");
+  await expect(status).toContainText("Tagged “b”");
+  await expect(rows).toHaveText([/Original/, /a.*confirmed/, /^b/, /Current draft.*same as “b”/]);
+  expect(saved().chosen).toBe("a");
+  expect(saved().tags[0].strokes[0].d).toBe(A);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect(rows.last()).toContainText("not in a version yet");
+  await pick(/^a/);
+  page.once("dialog", (d) => {
+    expect(d.message()).toContain("in no version yet");
+    d.accept("spare");
+  });
+  await act("Start again from “a”");
+  expect(await path(page)).toBe(A);
+  await expect(title).toContainText("confirmed “a”");
+  await expect(rows).toHaveCount(5);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rows.last()).toContainText("same as “spare”");
+  await page.getByRole("button", { name: "Redo" }).click();
+
+  await pick(/^b/);
+  await act("Confirm");
+  await expect(status).toContainText("Confirmed “b”");
+  await expect(title).toContainText("changed since “b” was confirmed");
+  await act("Start again from “b”");
+  expect(await path(page)).toBe(B);
+  await expect(title).toContainText("confirmed “b”");
+  await expect(status).toContainText("Saved");
+  await expect(cell).not.toHaveClass(/edited/);
+
+  await page.reload();
+  await expect(title).toContainText("confirmed “b”");
+  await expect(rows).toHaveText([/Original/, /^a/, /b.*confirmed/, /^spare/, /Current draft.*same as “b”/]);
+  await expect(cell).toHaveClass(/confirmed/);
+  await expect(cell).not.toHaveClass(/edited/);
+  expect(await path(page)).toBe(B);
+  await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
+  await expect(rows).toHaveText([/Original/, /^a/, /b.*confirmed/, /^spare/, /Current draft.*same as “b”/]);
+  await page.locator("#weights").getByRole("button", { name: "Regular" }).click();
+
+  await pick(/^spare/);
+  page.once("dialog", (d) => d.accept("left over"));
+  await act("Rename");
+  await expect(rows.nth(3)).toContainText("left over");
+  page.once("dialog", (d) => d.accept());
+  await act("Delete");
+  await expect(rows).toHaveCount(4);
+  await expect(status).toContainText("Deleted the version");
+  expect(saved("Bold").tags.map((t: { name: string }) => t.name)).toEqual(["a", "b"]);
+
+  await pick(/^b/);
+  await act("Unconfirm");
+  await expect(title).toContainText("draft");
+  await expect(status).toContainText("no longer confirmed");
+  await expect(cell).toHaveClass(/edited/);
+  await expect(cell).not.toHaveClass(/confirmed/);
+  expect("chosen" in saved()).toBe(false);
+  await confirm.click();
+  await expect(title).toContainText("confirmed “b”");
+  expect(saved().tags).toHaveLength(2);
+
+  await dragOn(page, [450, 219], [450, 230]);
+  await expect(title).toContainText("changed since “b” was confirmed");
+  await confirm.click();
+  await expect(title).toContainText("confirmed “v1”");
+  await expect(status).toContainText("Tagged “v1” and confirmed");
+  expect(saved().tags.map((t: { name: string }) => t.name)).toEqual(["a", "b", "v1"]);
+  expect(saved().tags[1].strokes[0].d).toBe(B);
+  expect(saved().original[0].d).toBe(AMP);
+
+  await page.locator('#grid .cell[title="U+0032"]').click();
+  await expect(title).toContainText("U+0032");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowUp");
+  await expect(status).toContainText("Saved");
+  await expect(title).toContainText("draft");
+  expect("tags" in JSON.parse(readFileSync(join(EDITS, "asanova", "0032-Regular.json"), "utf8"))).toBe(false);
+  await page.keyboard.press("Escape");
+  await shot(page, "19-versions-draft-and-confirmed.png");
+  await page.locator("#filters").getByRole("button", { name: "Confirmed" }).click();
+  await expect(page.locator("#grid .cell").first()).toHaveText("&");
+  await expect(page.locator("#grid .cell:not(.confirmed)")).toHaveCount(0);
+  await page.locator("#filters").getByRole("button", { name: "Draft" }).click();
+  await expect(page.locator("#grid .cell").first()).toHaveText("2");
+  await expect(page.locator("#grid .cell:not(.edited)")).toHaveCount(0);
+  await page.locator("#filters").getByRole("button", { name: "All" }).click();
+
+  const env = { ...process.env, FUDE_EDITS_DIR: EDITS };
+  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "asanova", "--json"], { env, encoding: "utf8" }));
+  expect(list.map((g: { codepoint: string; weight: string; tag: string }) => [g.codepoint, g.weight, g.tag])).toEqual([
+    ["0026", "Regular", "v1"],
+    ["0026", "Bold", "v1"],
+  ]);
+  expect(list[0].strokes[0].d).toBe(saved().strokes[0].d);
+  expect(list[0].strokes[0].d).toMatch(/^M690 660 .* 450 230 M203 284/);
+  expect(list[0].original[0].d).toBe(AMP);
+  const text = execFileSync("node", ["scripts/confirmed.ts", "asanova"], { env, encoding: "utf8" });
+  expect(text).toContain('&  U+0026  Regular  confirmed "v1"');
+  expect(text).toContain(`    was  ${AMP}`);
+  expect(execFileSync("node", ["scripts/confirmed.ts", "michroma-jp"], { env, encoding: "utf8" })).toContain("No confirmed glyphs");
   expect(errors).toEqual([]);
 });

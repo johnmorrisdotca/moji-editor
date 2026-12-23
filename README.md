@@ -19,10 +19,11 @@ Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to
 
 - **Top bar:** font, weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, the outline from the built font file, snapping), zoom.
 - **One view for the whole font:** every character and weight opens at the same size, with the cap height and the baseline at the same height on screen, so two letters can be compared by eye. The view runs from 36% of the cap height above the cap line to 27% below the baseline: room for overshoot, cut lines, tails, commas, ordinary descending parts and the marks of voiced kana. Accents on capitals and a few deep glyphs run out of it: scroll, or zoom out. A glyph too wide for the window keeps its left edge in place and runs off to the right. A zoom or pan made by hand is kept from character to character and, for each font, across reloads; "Fit" (the 0 key) goes back to the font's view. "Fit this glyph", under More options, fills the canvas with the one glyph.
-- **Left:** every character of the font. Click one to open it. A red dot marks a glyph with a saved edit. Type a character or `U+0026` in the box to jump.
+- **Left:** every character of the font. Click one to open it. A red dot marks a draft (a saved edit with nothing confirmed), a green dot a confirmed glyph, and both together a confirmed glyph whose draft has moved on. "Draft" and "Confirmed" above the grid show only those. Type a character or `U+0026` in the box to jump.
 - **Canvas:** the glyph with its guides (cap height, baseline, bar and round centre lines, left edge and advance). Drag points and handles; drag a line to move it; double-click a line to add a point, a point to switch corner and smooth. The keys are listed at the bottom of the window.
 - **Right:** type coordinates, a line's angle and length, a handle's angle and length; turn a line straight or curved; set each line's stroke width and where it is cut flat; copy a path out or paste one in. With two or more points selected, the Align buttons give them the same height (Top, Middle, Bottom) or the same X (Left, Centre, Right); their handles move with them.
 - **Lock:** select points and press Lock (or the L key) to keep them where they are. A locked point is amber with a small padlock. It does not move when it is dragged, nudged, aligned or typed over, alone or in a group, and it cannot be deleted; its handles can still be dragged and typed, and it can still be switched between corner and smooth. Align lines the other points up with the locked one. Unlock (L again) frees it.
+- **Versions:** the draft on the canvas is saved as you work. "Tag" keeps it as a named version (v1, v2, … unless you type a name) that later editing never changes. "Confirm" marks one version as the final one for the font; the Confirm button in the top bar does both in one click for the shape on the canvas. The list shows Original (the font's own drawing), each version and the current draft. Pick Original or a version to start again from it (a draft that is in no version yet is offered a name first, and Undo brings it back), to confirm or unconfirm it, to rename it or to delete it. With "Same lines in both weights" on, a version covers both weights under one name; otherwise it belongs to the weight shown.
 - **Reference angle:** click a line of a ghost glyph (or select a line and press "Use selected"), then select a line or handle and press "Apply". Angles are as seen on screen: 0° is level, 90° is upright, always 0 to 180, and applying one never flips a line over.
 - **Ghost glyphs:** other glyphs of the same font shown faintly behind or beside the one being edited.
 - **Bottom:** a line of preview text in every weight, drawn with the edits.
@@ -37,7 +38,13 @@ One file per glyph and weight, written by the local server as you work (about a 
 edits/<font id>/<codepoint, hex>-<weight>.json     e.g. edits/asanova/0026-Regular.json
 ```
 
-`edits/` is git-ignored. "Revert glyph" deletes the glyph's files. The tool never writes into a font's own repository.
+`edits/` is git-ignored. "Revert glyph" deletes the glyph's files, versions included. The tool never writes into a font's own repository.
+
+To list what is ready for the font, with the lines each one replaces:
+
+```sh
+pnpm confirmed asanova            # or: node scripts/confirmed.ts asanova --json
+```
 
 ```json
 {
@@ -64,7 +71,8 @@ edits/<font id>/<codepoint, hex>-<weight>.json     e.g. edits/asanova/0026-Regul
 - `trim` is `[top, bottom]` where the stroke is cut flat, or `null`.
 - `locked` is only there when the line has locked points: a list of `[contour, point]` pairs, both counted from 0 in the order of `d` (each `M` starts a contour). It is a note for the editor and never changes `d`; a file without it has no locked points.
 - `sides` are the left and right side bearings; `advance` is a fixed advance, or `null` when it comes from the shape.
-- `original` is what the font had when the edit was made, to find the string to replace.
+- `original` is what the font had when the glyph was first edited, to find the string to replace. Later saves and tags never change it.
+- `tags` is only there when the glyph has saved versions: each has a `name`, the time `at`, and its own `strokes`, `sides` and `advance` in the same form as the draft's. `chosen` is the name of the confirmed one. `strokes`, `sides` and `advance` at the top of the file are always the current draft, which may have moved on from the confirmed version. A file without `tags` is a draft with no versions.
 - A line that the font script scales, flips or builds from another glyph also carries `matrix` and `sourceD`: the same line mapped back to the script's coordinates.
 - In **outline** mode there is one entry in `strokes` with `width: 0`: the closed contours of the glyph, with y growing downwards and the baseline at `space.baseline` (`y_font = baseline − y`). TrueType's quadratic curves are kept as `Q` until a point on them is moved; then they become cubic `C`.
 
