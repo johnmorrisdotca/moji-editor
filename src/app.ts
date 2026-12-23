@@ -45,6 +45,14 @@ let weight = "";
 let key = "";
 let docs: Record<string, M.Doc> = {};
 let originals: Record<string, M.Doc> = {};
+type Fit = { sy: number; ty: number };
+/**
+ * The height fit each weight's lines are worked on through. The build squeezes a tall Bold glyph to Regular's height, so
+ * docs holds such a glyph as built (what is seen, dragged, typed and measured), and stored() gives it back in the script's
+ * own heights for saving, copying and comparing. A weight with no entry is worked on as stored.
+ */
+let fits: Record<string, Fit> = {};
+let rawView = false;
 let linked = false;
 let edits: Record<string, M.EditFile> = {};
 let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
@@ -88,6 +96,34 @@ let clipN = 0;
 let opening = 0;
 
 const doc = () => docs[weight] as M.Doc;
+/** A weight's lines in the script's own heights: what is saved, tagged, copied and compared. */
+function stored(w = weight): M.Doc {
+  const f = fits[w];
+  return f ? M.unfitDoc(docs[w] as M.Doc, f.sy, f.ty) : (docs[w] as M.Doc);
+}
+/** Lines read in the script's own heights (a typed or pasted path), as the weight on the canvas works on them. */
+function toWorking(contours: G.Contour[]): G.Contour[] {
+  const f = fits[weight];
+  return f ? G.transformContours(contours, [1, 0, 0, f.sy, 0, f.ty]) : contours;
+}
+/**
+ * Work out each weight's height fit again from the lines as stored, and move the working lines through it where it
+ * changed. Never called in the middle of a drag: the fit follows the shape's own height, and the shape must not swim
+ * under the pointer.
+ */
+function settle() {
+  const raw: Record<string, M.Doc> = {};
+  for (const w of font.weights) if (docs[w]) raw[w] = stored(w);
+  for (const [w, d] of Object.entries(raw)) {
+    const found = !rawView && font.mode === "skeleton" && isBold(w) && raw.Regular ? M.boldFit(raw.Regular, d) : null;
+    const f = found && (Math.abs(found.sy - 1) > 1e-9 || Math.abs(found.ty) > 1e-9) ? found : null;
+    const was = fits[w];
+    if ((!f && !was) || (f && was && Math.abs(f.sy - was.sy) < 1e-9 && Math.abs(f.ty - was.ty) < 1e-9)) continue;
+    docs[w] = f ? M.fitDoc(d, f.sy, f.ty) : d;
+    if (f) fits[w] = f;
+    else delete fits[w];
+  }
+}
 const contourAt = (r: { s: number; c: number }) => doc().strokes[r.s]?.contours[r.c] as G.Contour;
 const nodeAt = (r: Ref) => contourAt(r).nodes[r.n] as G.Node;
 const isBold = (w: string) => w === "Bold";
@@ -123,7 +159,7 @@ function originalDoc(w: string, k: string): M.Doc | null {
 }
 
 function effectiveDoc(w: string, k: string): M.Doc | null {
-  if (k === key && docs[w]) return docs[w];
+  if (k === key && docs[w]) return stored(w);
   const id = `${w}/${k}`;
   let found = docCache.get(id);
   if (!found) {
@@ -134,7 +170,7 @@ function effectiveDoc(w: string, k: string): M.Doc | null {
   return found ?? null;
 }
 
-function fitFor(w: string, k: string): { sy: number; ty: number } | null {
+function fitFor(w: string, k: string): Fit | null {
   if (font.mode !== "skeleton" || !isBold(w) || !font.weights.includes("Regular")) return null;
   const r = effectiveDoc("Regular", k);
   const b = effectiveDoc(w, k);
@@ -392,8 +428,8 @@ function renderCanvas() {
   const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
   const right = left + metrics.advance;
   out += `<line class="metric" x1="${left}" x2="${left}" y1="${y0}" y2="${y1}"/><line class="metric" x1="${right}" x2="${right}" y1="${y0}" y2="${y1}"/>`;
-  out += `<text class="m" x="${left + 4 * u}" y="${y0 + 44 * u}" font-size="${fs}">left edge</text>`;
-  out += `<text class="m" x="${right + 4 * u}" y="${y0 + 44 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
+  out += `<text class="m" x="${left + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">left edge</text>`;
+  out += `<text class="m" x="${right + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
 
   ghostPlaced = [];
   let cursor = right;
@@ -403,24 +439,27 @@ function renderCanvas() {
     const gm = M.docMetrics(gd);
     const dx = ghostMode === "behind" ? 0 : cursor + gm.shift;
     if (ghostMode === "beside") cursor += gm.advance;
-    ghostPlaced.push({ char: ch, key: k, dx, doc: gd });
-    out += `<g class="ghost" transform="translate(${dx} 0)">${strokesMarkup(gd)}`;
-    for (const s of gd.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
+    const fit = rawView ? null : fitFor(weight, k);
+    const seen = fit ? M.fitDoc(gd, fit.sy, fit.ty) : gd;
+    ghostPlaced.push({ char: ch, key: k, dx, doc: seen });
+    out += `<g class="ghost" transform="translate(${dx} 0)">${fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(gd)}</g>` : strokesMarkup(gd)}`;
+    for (const s of seen.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
     if (ghostMode === "beside" && gm.box)
-      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 44 * u}" font-size="${fs}">${esc(ch)}</text>`;
+      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 78 * u}" font-size="${fs}">${esc(ch)}</text>`;
   }
 
   if (showBuilt && d.mode === "skeleton") {
     const o = outlineCache[weight]?.[key];
     const g = font.glyphs?.[weight]?.[key];
     if (o?.d && g) {
-      const [sy, ty] = g.fitY ?? [1, 0];
+      const [sy, ty] = rawView ? (g.fitY ?? [1, 0]) : [1, 0];
       out += `<path class="built" transform="matrix(1 0 0 ${1 / sy} ${-(g.shift ?? 0)} ${-ty / sy})" d="${o.d}"/>`;
     }
   }
 
-  if (showFill) out += strokesMarkup(d);
+  const fit = fits[weight];
+  if (showFill) out += fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(stored())}</g>` : strokesMarkup(d);
   d.strokes.forEach((s, si) => {
     out += `<path class="cl${si === active || d.strokes.length === 1 ? "" : " dim"}" d="${G.serialisePath(s.contours)}"/>`;
   });
@@ -428,7 +467,7 @@ function renderCanvas() {
   if (act?.trim)
     for (const [i, y] of act.trim.entries()) {
       out += `<line class="trimline" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
-      out += `<text class="t" x="${x1 - 120 * u}" y="${y - 3 * u}" font-size="${fs}">cut ${i ? "bottom" : "top"} ${y}</text>`;
+      out += `<text class="t" x="${x1 - 120 * u}" y="${y - 3 * u}" font-size="${fs}">cut ${i ? "bottom" : "top"} ${fmt(y)}</text>`;
     }
   const from = referenceMark();
   if (from) out += `<path class="refmark" d="M${from[0].x} ${from[0].y}L${from[1].x} ${from[1].y}"/>`;
@@ -667,7 +706,7 @@ function renderInspector() {
       info += `<div class="note">The font script scales, flips or reuses these lines from another glyph. The saved file also gives each line mapped back to the script's own coordinates (sourceD).</div>`;
     const fit = fitFor(weight, key);
     if (fit && Math.abs(fit.sy - 1) > 0.0005)
-      info += `<div class="note">The build squeezes this Bold glyph to Regular's height (× ${fmt(fit.sy, 3)}). The canvas shows it before the squeeze, the preview text after.</div>`;
+      info += `<div class="note">${rawView ? "Shown before the height fit: the build" : "Shown as built: the build"} fits this Bold glyph to Regular's height (× ${fmt(fit.sy, 3)})${rawView ? "." : "; the path boxes keep the script's own heights."}</div>`;
   } else {
     info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
@@ -682,6 +721,7 @@ function renderInspector() {
 
   $("strokes-title").textContent = d.mode === "skeleton" ? "Lines and stroke widths" : "Outline";
   let st = "";
+  const raw = stored();
   d.strokes.forEach((s, i) => {
     st += `<div class="stroke${i === active ? " on" : ""}"><div class="fields">`;
     if (d.mode === "skeleton") {
@@ -691,11 +731,11 @@ function renderInspector() {
         st += `<span class="note">${s.weight} × ${fmt(s.gain ?? s.width / s.weight, 3)}</span>`;
       st += `</div><div class="fields"><label><input type="checkbox" data-k="trim:${i}" ${s.trim ? "checked" : ""}/>Cut flat at</label>`;
       if (s.trim)
-        st += `${numField(`t0:${i}`, "top", s.trim[0], 'class="narrow"')}${numField(`t1:${i}`, "bottom", s.trim[1], 'class="narrow"')}`;
+        st += `${numField(`t0:${i}`, "top", fmt(s.trim[0], 2), 'class="narrow"')}${numField(`t1:${i}`, "bottom", fmt(s.trim[1], 2), 'class="narrow"')}`;
       st += `</div><div class="fields"><button type="button" data-a="del-stroke:${i}" title="Delete this line">Delete line</button>`;
     }
     st += `<button type="button" data-a="copy:${i}">Copy path</button></div>`;
-    st += `<textarea data-k="d:${i}" rows="${d.mode === "skeleton" ? 3 : 4}" spellcheck="false" aria-label="Path of line ${i + 1}">${esc(G.serialisePath(s.contours))}</textarea></div>`;
+    st += `<textarea data-k="d:${i}" rows="${d.mode === "skeleton" ? 3 : 4}" spellcheck="false" aria-label="Path of line ${i + 1}">${esc(G.serialisePath(raw.strokes[i]?.contours ?? []))}</textarea></div>`;
   });
   st += `<div class="fields">${d.mode === "skeleton" ? '<button type="button" data-a="new-stroke">New line (pen)</button>' : ""}<button type="button" data-a="paste">Paste a path…</button>${d.strokes.length > 1 ? '<button type="button" data-a="copy-all">Copy all</button>' : ""}</div>`;
   $("strokes").innerHTML = st;
@@ -712,6 +752,8 @@ function renderChrome() {
   $("view-fill").classList.toggle("on", showFill);
   $("view-built").classList.toggle("on", showBuilt);
   $("view-built").hidden = font.mode !== "skeleton";
+  $("raw-view").hidden = font.mode !== "skeleton" || !font.weights.some(isBold);
+  $("raw-view").classList.toggle("on", rawView);
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
@@ -761,7 +803,7 @@ function renderAll() {
   renderChrome();
 }
 
-const snapshot = () => JSON.stringify({ docs, linked, active });
+const snapshot = () => JSON.stringify({ docs, linked, active, fits });
 
 function pushUndo(before = snapshot()) {
   undoStack.push(before);
@@ -772,10 +814,12 @@ function pushUndo(before = snapshot()) {
 function restore(s: string) {
   const v = JSON.parse(s);
   docs = v.docs;
+  fits = v.fits ?? {};
   linked = v.linked;
   active = v.active;
   sel = { nodes: [], seg: null, handle: null };
   pen = null;
+  settle();
   markDirty();
   renderAll();
 }
@@ -791,7 +835,17 @@ function markDirty() {
 function touch() {
   const d = doc();
   if (active >= d.strokes.length) active = Math.max(0, d.strokes.length - 1);
-  if (linked) for (const w of font.weights) if (w !== weight && docs[w]) M.copyLines(d, docs[w], isBold(w));
+  if (linked) {
+    const from = stored();
+    for (const w of font.weights) {
+      if (w === weight || !docs[w]) continue;
+      const to = stored(w);
+      M.copyLines(from, to, isBold(w));
+      const f = fits[w];
+      docs[w] = f ? M.fitDoc(to, f.sy, f.ty) : to;
+    }
+  }
+  if (!drag) settle();
   markDirty();
   renderAll();
 }
@@ -805,10 +859,10 @@ async function saveNow(note?: string) {
   const stamp = new Date().toISOString();
   const jobs: Promise<unknown>[] = [];
   for (const w of font.weights) {
-    const d = docs[w];
     const o = originals[w];
-    if (!d || !o) continue;
-    const unchanged = JSON.stringify(d) === JSON.stringify(o);
+    if (!docs[w] || !o) continue;
+    const d = stored(w);
+    const unchanged = JSON.stringify(M.docToVersion(d)) === JSON.stringify(M.docToVersion(o));
     const v = versions[w];
     if (unchanged && !edits[`${k}-${w}`] && !v?.tags.length) continue;
     const file = M.docToEdit(
@@ -914,7 +968,7 @@ const pickedTag = () => (picked.startsWith("tag:") ? versions[weight]?.tags.find
 /** Where the glyph on the canvas stands: "" untouched, or draft, confirmed, changed. */
 function standing(): { state: M.GlyphState; chosen?: M.Tag; same?: M.Tag; original: boolean } {
   const v = versions[weight];
-  const cur = M.docToVersion(doc());
+  const cur = M.docToVersion(stored());
   const chosen = v?.tags.find((t) => t.name === v.chosen);
   const same = v?.tags.find((t) => M.sameShape(t, cur));
   const original = Boolean(originals[weight] && M.sameShape(M.docToVersion(originals[weight]), cur));
@@ -942,7 +996,7 @@ function addTag(name: string, confirmed: boolean): boolean {
   const at = new Date().toISOString();
   for (const w of ws) {
     const v = versions[w] as (typeof versions)[string];
-    v.tags.push({ name, at, ...M.docToVersion(docs[w] as M.Doc) });
+    v.tags.push({ name, at, ...M.docToVersion(stored(w)) });
     if (confirmed) v.chosen = name;
   }
   tagName = "";
@@ -986,7 +1040,9 @@ function startAgain() {
   pushUndo();
   for (const w of tagWeights()) {
     const from = tag ? versions[w]?.tags.find((t) => t.name === tag.name) : originals[w] && M.docToVersion(originals[w]);
-    if (from && docs[w]) docs[w] = M.docFromVersion(structuredClone(from), docs[w].mode);
+    if (!from || !docs[w]) continue;
+    docs[w] = M.docFromVersion(structuredClone(from), docs[w].mode);
+    delete fits[w];
   }
   sel = { nodes: [], seg: null, handle: null };
   active = 0;
@@ -1076,6 +1132,7 @@ async function openGlyph(k: string, keepSet = false) {
   if (!keepSet) home = k;
   key = k;
   docs = {};
+  fits = {};
   originals = {};
   versions = {};
   picked = "";
@@ -1089,6 +1146,7 @@ async function openGlyph(k: string, keepSet = false) {
     versions[w] = { tags: structuredClone(e?.tags ?? []), chosen: e?.chosen ?? null };
   }
   if (!docs[weight]) weight = font.weights.find((w) => docs[w]) ?? weight;
+  settle();
   const saved = font.weights.map((w) => edits[`${k}-${w}`]).find(Boolean);
   const [first, second] = font.weights.map((w) => originals[w]);
   linked = saved ? saved.linked : Boolean(first && second && first.mode === "skeleton" && M.sameLines(first, second));
@@ -1515,6 +1573,10 @@ svg.addEventListener("pointerup", () => {
   } else if (dr.kind === "nodes" && dr.twice) {
     doubleClick(dr.twice);
   }
+  if (dr.kind !== "pan" && dr.kind !== "marquee" && Object.keys(fits).length) {
+    settle();
+    renderPreview();
+  }
   renderCanvas();
   renderInspector();
   renderChrome();
@@ -1605,11 +1667,11 @@ window.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;
   const inDialog = $<HTMLDialogElement>("paste").open;
   // Every single-key shortcut is below this line: in a box where text is typed, keys type and do nothing else.
-  if (t.matches("input, textarea, select") || t.isContentEditable || inDialog) {
+  if (t.matches("input:not([type=checkbox], [type=radio]), textarea, select") || t.isContentEditable || inDialog) {
     if (!inDialog && ((e.key === "Enter" && t.matches("input")) || e.key === "Escape")) t.blur();
     return;
   }
-  if (t.matches("button, summary") && (e.key === "Enter" || e.key === " ")) return;
+  if (t.matches("button, summary, input") && (e.key === "Enter" || e.key === " ")) return;
   const cmd = e.metaKey || e.ctrlKey;
   const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1757,7 +1819,7 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   else if ((name === "t0" || name === "t1") && d.strokes[i]?.trim) (d.strokes[i].trim as [number, number])[name === "t0" ? 0 : 1] = v;
   else if (name === "d" && d.strokes[i]) {
     try {
-      const typed = G.parsePath(input.value);
+      const typed = toWorking(G.parsePath(input.value));
       G.carryLocks(d.strokes[i].contours, typed);
       d.strokes[i].contours = typed;
       sel = { nodes: [], seg: null, handle: null };
@@ -1810,8 +1872,19 @@ function action(a: string) {
     renderCanvas();
     return renderInspector();
   }
-  if (name === "copy" && d.strokes[i]) return copyText(G.serialisePath(d.strokes[i].contours), "the path");
-  if (a === "copy-all") return copyText(d.strokes.map((s) => G.serialisePath(s.contours)).join("\n"), "all paths, one per line");
+  if (name === "copy" && d.strokes[i]) return copyText(G.serialisePath(stored().strokes[i]?.contours ?? []), "the path");
+  if (a === "copy-all")
+    return copyText(
+      stored()
+        .strokes.map((s) => G.serialisePath(s.contours))
+        .join("\n"),
+      "all paths, one per line",
+    );
+  if (a === "raw-view") {
+    rawView = !rawView;
+    settle();
+    return renderAll();
+  }
   if (a === "paste") {
     $("paste-error").textContent = "";
     $<HTMLTextAreaElement>("paste-text").value = "";
@@ -1892,7 +1965,7 @@ function pasteInto(replace: boolean) {
   const d = doc();
   let contours: G.Contour[];
   try {
-    contours = G.parsePath($<HTMLTextAreaElement>("paste-text").value.trim());
+    contours = toWorking(G.parsePath($<HTMLTextAreaElement>("paste-text").value.trim()));
     if (!contours.length) throw new Error("There is no path in the box.");
   } catch (e) {
     $("paste-error").textContent = (e as Error).message;

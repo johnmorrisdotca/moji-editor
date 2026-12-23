@@ -88,7 +88,7 @@ pnpm confirmed asanova            # or: node scripts/confirmed.ts asanova --json
 
 - It does not build fonts. Edits are files for a person or a script to apply to the font's source.
 - The stroked shape is drawn by the browser (butt ends, round joins, a clip for the cut). It matches the built outline closely but is not the build: press "Built" to lay the outline from the font file behind it.
-- Asanova's build squeezes a tall Bold glyph to Regular's height. The canvas shows Bold before that squeeze; the preview text shows it after.
+- **Bold is shown as built.** Asanova's build fits a tall Bold glyph to Regular's height (about × 0.94), so the script's Bold line runs past the cap height and the baseline. The canvas shows such a glyph after that fit: the shape, its centre lines, points, handles and cuts sit where the font will have them, on the same guides as Regular, and everything read or typed on screen (positions, angles, lengths, cut heights) is in that built space. The saved file, the path boxes and "Copy path" keep the script's own heights; the fit is applied going in and undone coming out. The fit follows the shape's own height, so it is held still during a drag and worked out again on release: after moving the highest or lowest point the glyph settles back onto Regular's height. Snapping is to whole units as built, so a line edited in Bold is saved with decimals; edit in Regular for whole numbers. Ghost glyphs are drawn the same way. "Before the height fit" under "More options" shows the script's own drawing instead. Fonts without such a fit are not affected.
 - The preview text has no kerning.
 - Arcs (`A`) in a pasted path are refused.
 - Pinch-zoom works in Chrome and Safari; other gestures are the ones listed in the window.

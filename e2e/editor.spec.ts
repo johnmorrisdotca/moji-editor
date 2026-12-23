@@ -13,7 +13,9 @@ import {
   pointOnSegment,
   segmentCount,
   segmentNodes,
+  transformContours,
 } from "../src/geometry.ts";
+import { boldFit, docBounds, docFromEdit, docFromGlyph, type GlyphData } from "../src/model.ts";
 
 const EDITS = "test-results/edits";
 const SHOTS = process.env.MOJI_SHOTS ?? "test-results/shots";
@@ -370,8 +372,16 @@ test("a locked point keeps its place while its handles and its neighbours move",
   await clickOn(page, 202, 278);
   await page.keyboard.press("l");
   await expect(locks).toHaveCount(0);
-  await dragOn(page, [202, 278], [210, 270]);
-  expect(await path(page)).toContain("L210 270 C68 162 155 49 307 49");
+  const shown = parsePath((await page.locator("#canvas > path.cl").first().getAttribute("d")) as string)[0]?.nodes[1] as {
+    x: number;
+    y: number;
+  };
+  await dragOn(page, [shown.x, shown.y], [210, 270]);
+  expect(await page.locator("#canvas > path.cl").first().getAttribute("d")).toContain("L210 270 C");
+  const kept = parsePath(await path(page))[0]?.nodes[1] as { x: number; y: number };
+  expect(kept.x).toBe(210);
+  expect(kept.y).not.toBe(270);
+  expect(Math.abs(kept.y - 270)).toBeLessThan(6);
   await expect(page.locator("#status")).toContainText("Saved");
   expect("locked" in JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8")).strokes[0]).toBe(false);
   expect(errors).toEqual([]);
@@ -398,7 +408,7 @@ for (const width of [1600, 1200]) {
     await expect(page.locator('#grid .cell[title="U+0026"]')).toHaveClass(/edited/);
 
     await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
-    await expect(page.locator("#glyph-info")).toContainText("squeezes");
+    await expect(page.locator("#glyph-info")).toContainText("Shown as built");
     await clickOn(page, 202, 278);
     await expect(page.locator("#sel")).toContainText("Handle out");
     expect(await boxes()).toEqual(before);
@@ -1116,6 +1126,92 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   await page.keyboard.press("[");
   await expect(title).toContainText("U+0051");
   expect(await page.locator("#canvas").boundingBox()).toEqual(stage);
+  expect(errors).toEqual([]);
+});
+
+test("a Bold glyph is drawn as the build makes it: on Regular's heights, with points where the pointer puts them", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/#asanova/Bold/0047");
+  const title = page.locator("#glyph-title");
+  await expect(title).toContainText("U+0047");
+  await expect(title).toContainText("Asanova Bold");
+  const fitOnPage = async () => {
+    const t = await page.locator("#canvas > g:not(.ghost):has(> path.ink)").getAttribute("transform");
+    const m = (t ?? "").match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) as number[];
+    return { sy: m[3] as number, ty: m[5] as number };
+  };
+  const centre = async () => parsePath((await page.locator("#canvas > path.cl").first().getAttribute("d")) as string);
+  const near = (a: ReturnType<typeof parsePath>, b: ReturnType<typeof parsePath>) => {
+    const flat = (cs: ReturnType<typeof parsePath>) => cs.flatMap((c) => c.nodes.flatMap((n) => [n.x, n.y, n.in?.y ?? 0, n.out?.y ?? 0]));
+    expect(flat(a).length).toBe(flat(b).length);
+    flat(a).forEach((v, i) => {
+      expect(Math.abs(v - (flat(b)[i] as number))).toBeLessThan(0.02);
+    });
+  };
+  const glyphs = await page.evaluate(async () => {
+    const f = await (await fetch("/api/fonts/asanova")).json();
+    return { Regular: f.glyphs.Regular["0047"], Bold: f.glyphs.Bold["0047"] };
+  });
+  const [regular, bold] = [docFromGlyph(glyphs.Regular as GlyphData), docFromGlyph(glyphs.Bold as GlyphData)];
+  const own = boldFit(regular, bold) as { sy: number; ty: number };
+  expect(own.sy).toBeLessThan(0.99);
+
+  const shown = await fitOnPage();
+  expect(shown.sy).toBeCloseTo(own.sy, 6);
+  const ink = docBounds(bold) as { y0: number; y1: number };
+  const guides = await page.locator("#canvas line.guide").evaluateAll((all) => all.map((l) => Number(l.getAttribute("y1"))));
+  expect(guides).toContain(0);
+  expect(guides).toContain(700);
+  expect(ink.y0).toBeLessThan(-5);
+  expect(ink.y1).toBeGreaterThan(705);
+  expect(ink.y0 * shown.sy + shown.ty).toBeCloseTo(0, 1);
+  expect(ink.y1 * shown.sy + shown.ty).toBeCloseTo(700, 1);
+  const stored = await path(page);
+  near(await centre(), transformContours(parsePath(stored), [1, 0, 0, shown.sy, 0, shown.ty]));
+  await expect(page.locator("#glyph-info")).toContainText("Shown as built");
+  await shot(page, "24-bold-as-built.png");
+
+  const nodes = (await centre()).flatMap((c) => c.nodes);
+  const mid = [...nodes].sort((a, b) => Math.abs(a.y - 350) - Math.abs(b.y - 350))[0] as { x: number; y: number };
+  const to = { x: Math.round(mid.x) - 30, y: Math.round(mid.y) + 20 };
+  const a = await client(page, mid.x, mid.y);
+  const b = await client(page, to.x, to.y);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2);
+  await page.mouse.move(b.x, b.y);
+  const landed = async () => {
+    const all = (await centre()).flatMap((c) => c.nodes);
+    return Math.min(...all.map((n) => Math.hypot(n.x - to.x, n.y - to.y)));
+  };
+  expect(await landed()).toBeLessThan(1);
+  await page.mouse.up();
+  expect(await landed()).toBeLessThan(1);
+  await expect(page.locator('[data-k="y"]')).toHaveValue(`${to.y}`);
+  await expect(page.locator("#status")).toContainText("Saved");
+
+  const files = ["Regular", "Bold"].map((w) => JSON.parse(readFileSync(join(EDITS, "asanova", `0047-${w}.json`), "utf8")));
+  expect(files[1].strokes[0].d).toBe(await path(page));
+  expect(files[1].strokes[0].d).not.toBe(stored);
+  const after = boldFit(docFromEdit(files[0]), docFromEdit(files[1])) as { sy: number; ty: number };
+  near(await centre(), transformContours(parsePath(files[1].strokes[0].d), [1, 0, 0, after.sy, 0, after.ty]));
+  expect((await fitOnPage()).sy).toBeCloseTo(after.sy, 6);
+  const built = docBounds(docFromEdit(files[1])) as { y0: number; y1: number };
+  expect(built.y0 * after.sy + after.ty).toBeCloseTo(0, 1);
+  expect(built.y1 * after.sy + after.ty).toBeCloseTo(700, 1);
+
+  await page.getByText("More options").click();
+  await page.getByRole("button", { name: "Before the height fit" }).click();
+  await expect(page.locator("#canvas > path.ink")).not.toHaveCount(0);
+  near(await centre(), parsePath(files[1].strokes[0].d));
+  await expect(page.locator("#glyph-info")).toContainText("Shown before the height fit");
+  await page.getByRole("button", { name: "Before the height fit" }).click();
+  await expect(page.locator("#canvas > path.ink")).toHaveCount(0);
+  await page.keyboard.press("w");
+  await expect(title).toContainText("Asanova Regular");
+  await expect(page.locator("#canvas > path.ink")).not.toHaveCount(0);
+  near(await centre(), parsePath(files[0].strokes[0].d));
   expect(errors).toEqual([]);
 });
 

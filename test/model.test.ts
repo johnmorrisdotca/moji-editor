@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { lockedIndexes, type Node, parsePath, serialisePath, setLocked } from "../src/geometry.ts";
+import { type Box, lockedIndexes, type Node, parsePath, serialisePath, setLocked } from "../src/geometry.ts";
 import {
   boldFit,
   boldGain,
   cloneDoc,
   confirmedGlyphs,
   copyLines,
+  docBounds,
   docFromEdit,
   docFromGlyph,
   docFromOutline,
@@ -14,6 +15,7 @@ import {
   docToEdit,
   docToVersion,
   type EditFile,
+  fitDoc,
   fontMovedOn,
   type GlyphData,
   glyphState,
@@ -21,6 +23,7 @@ import {
   sameLines,
   sameShape,
   type Tag,
+  unfitDoc,
 } from "../src/model.ts";
 
 const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
@@ -66,6 +69,28 @@ describe("glyph documents", () => {
     expect(fit?.ty).toBeCloseTo(11.95, 0);
     expect(boldFit(docFromGlyph(glyph("M0 350 H364", 150)), docFromGlyph(glyph("M0 350 H364", 195)))).toBeNull();
     expect(boldFit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 130, { advance: 800 })))).toBeNull();
+  });
+
+  it("moves a glyph through the height fit and back without changing a digit", () => {
+    const regular = docFromGlyph(glyph(AMP, 105));
+    const bold = docFromGlyph(glyph(AMP, 130, { strokes: [{ d: AMP, weight: 105, gain: 1.235, width: 130, trim: [-50, 723], m: null }] }));
+    setLocked([bold.strokes[0]?.contours[0]?.nodes[1] as Node], true);
+    const fit = boldFit(regular, bold) as { sy: number; ty: number };
+    const built = fitDoc(bold, fit.sy, fit.ty);
+    const top = built.strokes[0]?.contours[0]?.nodes[0] as Node;
+    expect(top.y).toBeCloseTo(653 * fit.sy + fit.ty, 9);
+    expect(top.x).toBe(707);
+    expect(built.strokes[0]?.trim?.[1]).toBeCloseTo(723 * fit.sy + fit.ty, 9);
+    expect(built.strokes[0]?.width).toBe(130);
+    expect(built.strokes[0]?.contours[0]?.nodes[1]?.locked).toBe(true);
+    expect((built.strokes[0]?.contours[0]?.nodes[2]?.in?.y as number) / 1).toBeCloseTo(49 * fit.sy + fit.ty, 9);
+    const back = unfitDoc(built, fit.sy, fit.ty);
+    expect(back.strokes[0]?.trim).toEqual([-50, 723]);
+    expect(back.strokes[0]?.contours[0]?.nodes.map((n) => [n.x, n.y])).toEqual(bold.strokes[0]?.contours[0]?.nodes.map((n) => [n.x, n.y]));
+    expect(JSON.stringify(docToVersion(back))).toBe(JSON.stringify(docToVersion(bold)));
+    const [r, b] = [docBounds(regular), docBounds(bold)] as [Box, Box];
+    expect(b.y0 * fit.sy + fit.ty).toBeCloseTo(r.y0, 6);
+    expect(b.y1 * fit.sy + fit.ty).toBeCloseTo(r.y1, 6);
   });
 
   it("knows Asanova's Bold gains", () => {

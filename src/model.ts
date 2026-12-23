@@ -251,6 +251,28 @@ export function boldFit(regular: Doc, bold: Doc): { sy: number; ty: number } | n
   return { sy, ty: r.y0 - b.y0 * sy };
 }
 
+/**
+ * A copy of a glyph with its lines and cuts moved through y' = y * sy + ty.
+ * Widths stay as the script has them: draw the strokes from the unfitted glyph inside the same transform.
+ */
+export function fitDoc(doc: Doc, sy: number, ty: number, near = (v: number) => v): Doc {
+  const y = (v: number) => near(v * sy + ty);
+  const pt = <T extends { x: number; y: number } | null>(p: T): T => (p ? { ...p, y: y(p.y) } : p);
+  return {
+    mode: doc.mode,
+    strokes: doc.strokes.map((s) => ({
+      ...s,
+      trim: s.trim && ([y(s.trim[0]), y(s.trim[1])].sort((a, b) => a - b) as [number, number]),
+      contours: s.contours.map((c) => ({ closed: c.closed, nodes: c.nodes.map((n) => ({ ...pt(n), in: pt(n.in), out: pt(n.out) })) })),
+    })),
+    sides: [...doc.sides],
+    advance: doc.advance,
+  };
+}
+
+/** The glyph that fitDoc was given, from what it returned, to the millionth of a unit: there and back changes nothing. */
+export const unfitDoc = (doc: Doc, sy: number, ty: number): Doc => fitDoc(doc, 1 / sy, -ty / sy, (v) => Math.round(v * 1e6) / 1e6 + 0);
+
 /** Asanova's rule for how much heavier a stroke is in Bold. */
 export function boldGain(weight: number): number {
   return weight >= 138 ? 1.3 : weight >= 104 ? 1.235 : 1.17;
