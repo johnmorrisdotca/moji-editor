@@ -14,6 +14,7 @@ type FontDetail = {
   glyphs?: Record<string, Record<string, M.GlyphData>>;
   preview: string;
   ghosts: string;
+  refresh?: string;
 };
 type Ref = { s: number; c: number; n: number };
 type SegRef = { s: number; c: number; i: number };
@@ -850,6 +851,9 @@ function versionsHtml(): string {
   const when = (at: string) =>
     new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   let out = row("original", `<span>Original</span><span class="note">the font's own drawing</span>`);
+  const file = edits[`${key}-${weight}`];
+  if (file && originals[weight] && M.fontMovedOn(file, originals[weight]))
+    out += '<div class="note moved">The font\'s drawing changed after this draft began.</div>';
   for (const t of v.tags)
     out += row(
       `tag:${t.name}`,
@@ -977,6 +981,8 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     rememberView();
     renderCanvas();
   }
+  if (font.refresh && /failed|not found/.test(font.refresh))
+    setStatus(`The font's centre lines could not be read again, so the last good ones are shown: ${font.refresh}`);
 }
 
 function setWeight(w: string) {

@@ -125,6 +125,14 @@ export function sameShape(a: Version, b: Version): boolean {
   return key(a) === key(b);
 }
 
+/** True when the font's own lines are no longer the ones this glyph's draft was first made from. */
+export function fontMovedOn(file: Pick<EditFile, "original">, fontNow: Doc): boolean {
+  return (
+    file.original.length !== fontNow.strokes.length ||
+    file.original.some((o, i) => o.d !== serialisePath((fontNow.strokes[i] as Stroke).contours) || o.width !== fontNow.strokes[i]?.width)
+  );
+}
+
 /** The next free name of the form v1, v2, … across the given lists of tags. */
 export function nextTagName(lists: Tag[][]): string {
   const used = new Set(lists.flat().map((t) => t.name));

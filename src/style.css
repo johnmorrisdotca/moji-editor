@@ -303,6 +303,10 @@ h2 {
   margin: 0 0 0 auto;
   white-space: nowrap;
 }
+#right .note.moved {
+  margin: 0 4px 2px 24px;
+  color: #a35f00;
+}
 #right .ver .final {
   color: var(--green);
   font-weight: 600;

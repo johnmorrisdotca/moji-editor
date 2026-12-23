@@ -14,6 +14,7 @@ import {
   docToEdit,
   docToVersion,
   type EditFile,
+  fontMovedOn,
   type GlyphData,
   glyphState,
   nextTagName,
@@ -234,6 +235,20 @@ describe("versions of a glyph", () => {
     const spaced = moved(720);
     spaced.sides = [70, 62];
     expect(sameShape(docToVersion(spaced), docToVersion(moved(720)))).toBe(false);
+  });
+
+  it("sees that the font's own drawing changed after a draft began", () => {
+    const file = docToEdit(moved(720), original, meta, "one");
+    expect(fontMovedOn(file, original)).toBe(false);
+    expect(fontMovedOn(file, moved(700))).toBe(true);
+    const wider = cloneDoc(original);
+    (wider.strokes[0] as (typeof wider.strokes)[0]).width = 110;
+    expect(fontMovedOn(file, wider)).toBe(true);
+    const twoLines = cloneDoc(original);
+    twoLines.strokes.push(twoLines.strokes[0] as (typeof twoLines.strokes)[0]);
+    expect(fontMovedOn(file, twoLines)).toBe(true);
+    const later = docToEdit(moved(730), moved(700), meta, "two", { original: file.original });
+    expect(fontMovedOn(later, original)).toBe(false);
   });
 
   it("names the next tag", () => {

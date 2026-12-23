@@ -62,8 +62,9 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
   const f = fontConfig(parts[1] ?? "");
   if (!f) return json(res, { error: "unknown font" }, 404);
   if (parts[0] === "fonts" && parts.length === 2) {
+    const refresh = f.skeleton ? refreshSkeleton(f) : "";
     const detail = fontDetail(f);
-    return detail ? json(res, detail) : json(res, { error: "font file not found" }, 404);
+    return detail ? json(res, { ...detail, refresh }) : json(res, { error: "font file not found" }, 404);
   }
   if (parts[0] === "fonts" && parts.length === 4) {
     const path = fontPath(f, parts[2] ?? "");

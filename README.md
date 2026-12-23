@@ -13,7 +13,7 @@ pnpm install
 pnpm start        # http://localhost:9375
 ```
 
-Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to font files in the font projects beside this one; nothing is copied here). For a font with a `skeleton` entry, the server reads the font's build script on start and keeps its centre lines in `data/` (git-ignored); `pnpm export` reads them again by hand.
+Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to font files in the font projects beside this one; nothing is copied here). For a font with a `skeleton` entry, the server reads the font's build script when it starts and again whenever the font is opened in the page and the script is newer than what it holds, so a reload of the page shows a change to the font. The centre lines are kept in `data/` (git-ignored); `pnpm export` reads them again by hand. If the script cannot be read, the last good centre lines stay and the page says why.
 
 ## Using it
 

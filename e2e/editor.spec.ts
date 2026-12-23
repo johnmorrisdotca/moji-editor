@@ -663,6 +663,22 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   expect(text).toContain('&  U+0026  Regular  confirmed "v1"');
   expect(text).toContain(`    was  ${AMP}`);
   expect(execFileSync("node", ["scripts/confirmed.ts", "michroma-jp"], { env, encoding: "utf8" })).toContain("No confirmed glyphs");
+
+  await cell.click();
+  await expect(title).toContainText("U+0026");
+  const moved = page.locator("#versions .moved");
+  await expect(moved).toHaveCount(0);
+  const older = { ...saved(), original: [{ d: "M700 650 L202 278", width: 105 }] };
+  expect((await page.request.put("/api/edits/asanova/0026-Regular", { data: older })).ok()).toBe(true);
+  await page.reload();
+  await expect(title).toContainText("confirmed “v1”");
+  await expect(moved).toHaveText("The font's drawing changed after this draft began.");
+  await dragOn(page, [202, 278], [222, 298]);
+  await expect(status).toContainText("Saved");
+  expect(saved().original).toEqual(older.original);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(title).toContainText("confirmed “v1”");
+  await expect(status).toContainText("Saved");
   expect(errors).toEqual([]);
 });
 
