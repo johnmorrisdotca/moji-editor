@@ -24,7 +24,9 @@ type Target =
   | { type: "handle"; ref: HandleRef }
   | { type: "node"; ref: Ref }
   | { type: "seg"; ref: SegRef; t: number }
-  | { type: "ghost"; label: string; a: G.Pt; b: G.Pt };
+  | { type: "ghost"; label: string; angle: number; from: RefFrom };
+/** The piece a reference angle was read from: a glyph, one segment of it, and for a curve how far along. */
+type RefFrom = { key: string; s: number; c: number; i: number; t: number | null };
 type Drag =
   | { kind: "pan"; cx: number; cy: number; vx: number; vy: number }
   | { kind: "nodes"; start: G.Pt; grab: G.Pt; base: [G.Node, G.Node][]; before: string; moved: boolean; twice: Target | null }
@@ -51,10 +53,10 @@ let tagName = "";
 let sel: { nodes: Ref[]; seg: SegRef | null; handle: HandleRef | null } = { nodes: [], seg: null, handle: null };
 let active = 0;
 let pivotEnd = false;
-let reference: { label: string; angle: number; a: G.Pt; b: G.Pt } | null = null;
+let reference: { label: string; angle: number; from: RefFrom } | null = null;
 let ghostText = "";
 let ghostMode: "behind" | "beside" = "beside";
-let ghostPlaced: { char: string; dx: number; doc: M.Doc }[] = [];
+let ghostPlaced: { char: string; key: string; dx: number; doc: M.Doc }[] = [];
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
 let handView = false;
 let showFill = true;
@@ -65,8 +67,9 @@ let pen: { s: number; c: number } | null = null;
 let undoStack: string[] = [];
 let redoStack: string[] = [];
 let drag: Drag | null = null;
+type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number };
 let pointer: { clientX: number; clientY: number } | null = null;
-let hover: { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number } | null = null;
+let hoverId = "";
 let hoverFrame = 0;
 let spaceDown = false;
 let filter = "All";
@@ -177,19 +180,53 @@ function handleShown(r: Ref): boolean {
   });
 }
 
-/** The segment under the pointer, in this glyph or a ghost. Nothing while a drag is going on. */
-function findHover(): typeof hover {
-  if (!pointer || drag || spaceDown || !docs[weight]) return null;
+/**
+ * The segment under the pointer, in this glyph or a ghost. Nothing while a drag is going on, or when the pointer is not
+ * over the canvas. Worked out again for every drawing of the canvas and never kept, so it cannot show what was there before.
+ */
+function findHover(): Hover | null {
+  if (!pointer || drag || spaceDown || !docs[weight] || !svg.matches(":hover")) return null;
   const own = Number.parseInt(key, 16);
   const shapes = [
     ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, char: String.fromCodePoint(own), width: s.width })),
     ...ghostPlaced.flatMap((g) => g.doc.strokes.map((s) => ({ contours: s.contours, dx: g.dx, dy: 0, char: g.char, width: s.width }))),
   ];
+  const at = `${font.id}/${weight}/${key}/${view.x},${view.y},${view.w}`;
   const found = G.nearestSegment(shapes, toDesign(pointer), 6 * unit());
   if (!found) return null;
   const shape = shapes[found.shape] as (typeof shapes)[number];
   const [a, b] = G.segmentNodes(shape.contours[found.hit.contour] as G.Contour, found.hit.segment);
-  return { id: `${found.shape}/${found.hit.contour}/${found.hit.segment}`, char: shape.char, width: shape.width, a, b, dx: shape.dx };
+  const id = `${at}/${shape.char}/${shape.dx}/${found.shape}/${found.hit.contour}/${found.hit.segment}`;
+  return { id, char: shape.char, width: shape.width, a, b, dx: shape.dx };
+}
+
+/**
+ * Where the reference angle was read from, if that piece is on the canvas now and still has that angle.
+ * Found again for every drawing, so the mark never stays where a piece used to be.
+ */
+function referenceMark(): [G.Pt, G.Pt] | null {
+  if (!reference) return null;
+  const f = reference.from;
+  const shape = f.key === key ? { doc: doc(), dx: 0 } : ghostPlaced.find((g) => g.key === f.key);
+  const c = shape?.doc.strokes[f.s]?.contours[f.c];
+  if (!shape || !c || f.i >= G.segmentCount(c)) return null;
+  const [a, b] = G.segmentNodes(c, f.i);
+  let ends: [G.Pt, G.Pt] = [a, b];
+  if (f.t !== null) {
+    if (G.isLine(a, b)) return null;
+    const on = G.pointOnSegment(a, b, f.t);
+    const t = G.tangentOnSegment(a, b, f.t);
+    const len = 40 * unit();
+    ends = [
+      { x: on.x - t.x * len, y: on.y - t.y * len },
+      { x: on.x + t.x * len, y: on.y + t.y * len },
+    ];
+  }
+  if (Math.abs(G.angleBetween(reference.angle, G.lineAngle(...ends))) > 0.005) return null;
+  return [
+    { x: ends[0].x + shape.dx, y: ends[0].y },
+    { x: ends[1].x + shape.dx, y: ends[1].y },
+  ];
 }
 
 function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = ""): string[] {
@@ -205,7 +242,7 @@ function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra =
 }
 
 /** The two fixed rows of the side bar: what is selected, and what the pointer is over. */
-function renderMeasure() {
+function renderMeasure(hover: Hover | null) {
   const put = (id: string, lines: string[]) => {
     $(id).innerHTML = [0, 1, 2].map((i) => `<div title="${esc(lines[i] ?? "")}">${esc(lines[i] ?? "")}</div>`).join("");
   };
@@ -275,7 +312,7 @@ function renderCanvas() {
     const gm = M.docMetrics(gd);
     const dx = ghostMode === "behind" ? 0 : cursor + gm.shift;
     if (ghostMode === "beside") cursor += gm.advance;
-    ghostPlaced.push({ char: ch, dx, doc: gd });
+    ghostPlaced.push({ char: ch, key: k as string, dx, doc: gd });
     out += `<g class="ghost" transform="translate(${dx} 0)">${strokesMarkup(gd)}`;
     for (const s of gd.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
@@ -302,7 +339,8 @@ function renderCanvas() {
       out += `<line class="trimline" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
       out += `<text class="t" x="${x1 - 120 * u}" y="${y - 3 * u}" font-size="${fs}">cut ${i ? "bottom" : "top"} ${y}</text>`;
     }
-  if (reference) out += `<path class="refmark" d="M${reference.a.x} ${reference.a.y}L${reference.b.x} ${reference.b.y}"/>`;
+  const from = referenceMark();
+  if (from) out += `<path class="refmark" d="M${from[0].x} ${from[0].y}L${from[1].x} ${from[1].y}"/>`;
   if (sel.seg) {
     const c = contourAt(sel.seg);
     if (c && sel.seg.i < G.segmentCount(c)) {
@@ -312,7 +350,8 @@ function renderCanvas() {
       out += `<text class="t" x="${mid.x + 10 * u}" y="${mid.y - 8 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(a, b))}°</text>`;
     }
   }
-  hover = findHover();
+  const hover = findHover();
+  hoverId = hover?.id ?? "";
   if (hover) {
     const mid = G.pointOnSegment(hover.a, hover.b, 0.5);
     out += `<g transform="translate(${hover.dx} 0)"><path class="hover" d="${segPath(hover.a, hover.b)}"/>`;
@@ -349,7 +388,7 @@ function renderCanvas() {
   }
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.innerHTML = out;
-  renderMeasure();
+  renderMeasure(hover);
 }
 
 function renderPreview() {
@@ -1052,21 +1091,21 @@ function hitTest(p: G.Pt): Target | null {
   });
   if (best) return best;
   for (const g of ghostPlaced)
-    for (const s of g.doc.strokes) {
+    for (const [si, s] of g.doc.strokes.entries()) {
       const hit = G.nearestOnContours(s.contours, { x: p.x - g.dx, y: p.y });
       if (!hit || hit.dist >= bestDist) continue;
       bestDist = hit.dist;
       const [a, b] = G.segmentNodes(s.contours[hit.contour] as G.Contour, hit.segment);
+      const from = { key: g.key, s: si, c: hit.contour, i: hit.segment };
       if (G.isLine(a, b)) {
-        best = { type: "ghost", label: `${g.char} (straight line)`, a: { x: a.x + g.dx, y: a.y }, b: { x: b.x + g.dx, y: b.y } };
+        best = { type: "ghost", label: `${g.char} (straight line)`, angle: G.lineAngle(a, b), from: { ...from, t: null } };
       } else {
         const t = G.tangentOnSegment(a, b, hit.t);
-        const len = 40 * u;
         best = {
           type: "ghost",
           label: `${g.char} (curve, where clicked)`,
-          a: { x: hit.x + g.dx - t.x * len, y: hit.y - t.y * len },
-          b: { x: hit.x + g.dx + t.x * len, y: hit.y + t.y * len },
+          angle: G.lineAngle({ x: 0, y: 0 }, t),
+          from: { ...from, t: hit.t },
         };
       }
     }
@@ -1182,7 +1221,7 @@ svg.addEventListener("pointerdown", (e) => {
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
   } else if (hit.type === "ghost") {
-    reference = { label: hit.label, angle: G.lineAngle(hit.a, hit.b), a: hit.a, b: hit.b };
+    reference = { label: hit.label, angle: hit.angle, from: hit.from };
   } else if (hit.type === "handle") {
     const n = nodeAt(hit.ref);
     const h = n[hit.ref.which] as G.Pt;
@@ -1236,7 +1275,7 @@ svg.addEventListener("pointermove", (e) => {
     if (!hoverFrame)
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = 0;
-        if (findHover()?.id !== hover?.id) renderCanvas();
+        if ((findHover()?.id ?? "") !== hoverId) renderCanvas();
       });
     return readout(p);
   }
@@ -1322,10 +1361,12 @@ svg.addEventListener("pointerup", () => {
   renderChrome();
 });
 
-svg.addEventListener("pointerleave", () => {
+function pointerGone() {
   pointer = null;
-  if (hover) renderCanvas();
-});
+  if (hoverId) renderCanvas();
+}
+svg.addEventListener("pointerleave", pointerGone);
+window.addEventListener("blur", pointerGone);
 
 svg.addEventListener(
   "wheel",
@@ -1600,8 +1641,7 @@ function action(a: string) {
     reference = {
       label: `this glyph (${G.isLine(p, q) ? "straight line" : "curve, end to end"})`,
       angle: G.lineAngle(p, q),
-      a: { x: p.x, y: p.y },
-      b: { x: q.x, y: q.y },
+      from: { key, ...sel.seg, t: null },
     };
     renderCanvas();
     return renderInspector();

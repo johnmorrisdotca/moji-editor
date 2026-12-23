@@ -2,7 +2,16 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { angleBetween, isLine, lineAngle, parsePath, pointOnSegment, segmentCount, segmentNodes } from "../src/geometry.ts";
+import {
+  angleBetween,
+  isLine,
+  lineAngle,
+  nearestOnContours,
+  parsePath,
+  pointOnSegment,
+  segmentCount,
+  segmentNodes,
+} from "../src/geometry.ts";
 
 const EDITS = "test-results/edits";
 const SHOTS = process.env.MOJI_SHOTS ?? "test-results/shots";
@@ -751,6 +760,118 @@ test("pointing at a line shows its angle and size beside the selected one's, wit
   await expect(mark).toHaveCount(0);
   await expect(hovered).toHaveText("–");
   expect(await path(page)).toBe(AMP);
+  expect(errors).toEqual([]);
+});
+
+test("no orange mark stays behind when the glyph, the zoom, the lines or the ghosts change", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const hovered = page.locator("#m-hov div").first();
+  const mark = page.locator("#canvas path.hover");
+  const refmark = page.locator("#canvas path.refmark");
+  const title = page.locator("#glyph-title");
+  const moveTo = async (x: number, y: number) => {
+    const p = await client(page, x, y);
+    await page.mouse.move(p.x - 30, p.y - 30);
+    await page.mouse.move(p.x, p.y);
+    return p;
+  };
+  /** Every centre line on the canvas, and how many screen pixels the nearest is from a place in the window. */
+  const drawn = () =>
+    page.evaluate(() => {
+      const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
+      const vb = svg.viewBox.baseVal;
+      const r = svg.getBoundingClientRect();
+      return {
+        view: { x: vb.x, y: vb.y, unit: vb.width / r.width, left: r.left, top: r.top },
+        lines: [...svg.querySelectorAll("path.cl")].map((q) => ({
+          d: q.getAttribute("d") ?? "",
+          dx: (q.closest("g.ghost") as SVGGElement | null)?.transform.baseVal.getItem(0).matrix.e ?? 0,
+          ghost: Boolean(q.closest("g.ghost")),
+        })),
+      };
+    });
+  const pixelsFromInk = async (at: { x: number; y: number }) => {
+    const { view, lines } = await drawn();
+    const p = { x: view.x + (at.x - view.left) * view.unit, y: view.y + (at.y - view.top) * view.unit };
+    const near = lines.map((l) => nearestOnContours(parsePath(l.d), { x: p.x - l.dx, y: p.y })?.dist ?? Number.POSITIVE_INFINITY);
+    return Math.min(...near) / view.unit;
+  };
+  const middle = (d: string) => {
+    const [x0, y0, x1, y1] = (d.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number) as [number, number, number, number];
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+  };
+
+  await page.locator("#ghosts").fill("R");
+  const leg = await ghostLine(page, 0);
+  await moveTo(leg.x, leg.y);
+  await expect(mark).toHaveCount(1);
+  await page.locator('#grid .cell[title="U+0041"]').click();
+  await expect(title).toContainText("U+0041");
+  await expect(mark).toHaveCount(0);
+  await expect(page.locator("#canvas text.hv")).toHaveCount(0);
+  await expect(hovered).toHaveText("–");
+
+  const own = (await drawn()).lines.find((l) => !l.ghost) as { d: string };
+  const [a, b] = segmentNodes(parsePath(own.d)[0] as ReturnType<typeof parsePath>[0], 0);
+  const at = await moveTo(a.x + (b.x - a.x) * 0.2, a.y + (b.y - a.y) * 0.2);
+  await expect(mark).toHaveCount(1);
+  await expect(hovered).toHaveText(/^A · /);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("=");
+  expect(await pixelsFromInk(at)).toBeGreaterThan(12);
+  await expect(mark).toHaveCount(0);
+  await expect(hovered).toHaveText("–");
+  await page.keyboard.press("0");
+
+  const from = await client(page, a.x, a.y);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y);
+  await page.mouse.move(from.x + 80, from.y);
+  await page.mouse.up();
+  await expect(mark).toHaveCount(1);
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await pixelsFromInk({ x: from.x + 80, y: from.y })).toBeGreaterThan(12);
+  await expect(mark).toHaveCount(0);
+  await expect(hovered).toHaveText("–");
+
+  const ghost = (await drawn()).lines.filter((l) => l.ghost);
+  const curve = ghost
+    .flatMap((l) =>
+      parsePath(l.d).flatMap((c) => Array.from({ length: segmentCount(c) }, (_, i) => ({ ends: segmentNodes(c, i), dx: l.dx }))),
+    )
+    .find((q) => !isLine(...q.ends)) as { ends: ReturnType<typeof segmentNodes>; dx: number };
+  const on = pointOnSegment(...curve.ends, 0.5);
+  for (let i = 0; i < 2; i++) await page.keyboard.press("-");
+  await clickOn(page, on.x + curve.dx, on.y);
+  await expect(page.locator("#ref")).toContainText("from R (curve, where clicked)");
+  await expect(refmark).toHaveCount(1);
+  const first = middle((await refmark.getAttribute("d")) as string);
+  expect(Math.hypot(first.x - curve.dx - on.x, first.y - on.y)).toBeLessThan(1);
+
+  await page.locator('#grid .cell[title="U+0057"]').click();
+  await expect(title).toContainText("U+0057");
+  const moved = (await drawn()).lines.find((l) => l.ghost) as { dx: number };
+  expect(moved.dx).not.toBe(curve.dx);
+  await expect(refmark).toHaveCount(1);
+  const second = middle((await refmark.getAttribute("d")) as string);
+  expect(Math.hypot(second.x - moved.dx - on.x, second.y - on.y)).toBeLessThan(1);
+
+  await page.locator("#ghosts").fill("8");
+  await expect(page.locator("#canvas g.ghost")).toHaveCount(1);
+  await expect(refmark).toHaveCount(0);
+  await expect(page.locator("#ref")).toContainText("from R (curve, where clicked)");
+
+  await page.locator('#grid .cell[title="U+0052"]').click();
+  await expect(title).toContainText("U+0052");
+  await expect(refmark).toHaveCount(1);
+  const third = middle((await refmark.getAttribute("d")) as string);
+  expect(Math.hypot(third.x - on.x, third.y - on.y)).toBeLessThan(1);
+  await page.locator('#grid .cell[title="U+0041"]').click();
+  await expect(title).toContainText("U+0041");
+  await expect(refmark).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
