@@ -585,16 +585,16 @@ function anchorX(): number {
 
 /**
  * The font's own view: the same scale and guide heights for every character and weight.
- * It runs from 27% of the cap height above the cap line to 27% below the baseline.
+ * It runs from 36% of the cap height above the cap line to 27% below the baseline.
  */
 function fitView() {
-  const room = font.baseline * 0.27;
-  const vh = font.baseline + room * 2;
+  const above = font.baseline * 0.36;
+  const vh = font.baseline * 1.27 + above;
   const vw = (vh * svg.clientWidth) / Math.max(1, svg.clientHeight);
   const pad = vh * 0.05;
   const e = edges();
   const leftFirst = besideGhosts() || e.advance + pad * 2 > vw;
-  view = { x: leftFirst ? e.left - pad : e.left + e.advance / 2 - vw / 2, y: -room, w: vw, h: vh };
+  view = { x: leftFirst ? e.left - pad : e.left + e.advance / 2 - vw / 2, y: -above, w: vw, h: vh };
   handView = false;
   rememberView();
 }

@@ -422,7 +422,7 @@ test("every character opens in the font's one view, and a view set by hand is ke
 
   const shared = await look();
   expect(shared.guides).toHaveLength(7);
-  expect(shared.guides[6] - shared.cap).toBeGreaterThan(515);
+  expect(shared.guides[6] - shared.cap).toBeGreaterThan(485);
   for (const weight of ["Regular", "Bold"]) {
     for (const cp of ["0057", "004D", "0048", "0026", "30A2"]) {
       await open(cp, weight);
