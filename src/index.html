@@ -46,6 +46,11 @@
         <svg id="canvas" role="application" aria-label="Glyph canvas"></svg>
         <div id="glyph-title"></div>
         <div id="strip">
+          <fieldset id="ghost-box" aria-label="Ghost glyphs">
+            <input id="ghosts" type="text" placeholder="ghosts: 8PR" aria-label="Characters to show as ghosts" title="Characters to show as ghosts with the glyph being edited" />
+            <button type="button" data-a="ghost-behind" id="ghost-behind" title="Draw the ghosts behind the glyph being edited">Behind</button>
+            <button type="button" data-a="ghost-beside" id="ghost-beside" title="Draw the ghosts in a row beside the glyph being edited">Beside</button>
+          </fieldset>
           <nav id="set" aria-label="Glyphs worked on together"></nav>
           <nav id="other" aria-label="Show the other weight"></nav>
         </div>
@@ -80,13 +85,7 @@
           <div id="versions"></div>
         </section>
         <section role="tabpanel" id="panel-ghosts" aria-labelledby="tab-ghosts">
-          <div class="row">
-            <input id="ghosts" type="text" data-k="ghosts" placeholder="e.g. 8PR" aria-label="Characters to show as ghosts" />
-            <div class="group">
-              <button type="button" data-a="ghost-behind" id="ghost-behind">Behind</button>
-              <button type="button" data-a="ghost-beside" id="ghost-beside">Beside</button>
-            </div>
-          </div>
+          <p class="note">The ghost characters and Behind / Beside are above the canvas.</p>
           <div class="row" title="Where a ghost drawn behind, or the other weight drawn over, sits: its ink against the ink of the glyph being edited">
             <span class="note">Behind or over, ink at</span>
             <div class="group" id="ghost-align">

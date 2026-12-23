@@ -1194,6 +1194,10 @@ function renderChrome() {
     set.length > 1
       ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="Edit ${esc(m.char)}; the others stay as ghosts">${esc(m.char)}</button>`).join("")}<kbd>]</kbd>`
       : "";
+  const chip = $("set").querySelector(".on")?.getBoundingClientRect();
+  const strip = $("set").getBoundingClientRect();
+  if (chip && chip.left < strip.left) $("set").scrollLeft -= strip.left - chip.left;
+  else if (chip && chip.right > strip.right) $("set").scrollLeft += chip.right - strip.right;
   for (const c of $("grid").querySelectorAll<HTMLElement>(".cell")) {
     const state = stateOf(c.dataset.key as string);
     c.classList.toggle("on", c.dataset.key === key);
@@ -2333,7 +2337,6 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   const v = Number(input.value);
   const before = snapshot();
   const one = sel.nodes.length === 1 ? nodeAt(sel.nodes[0] as Ref) : null;
-  if (k === "ghosts") return;
   if (k === "guide-at") {
     const g = pickedGuide();
     if (g && !g.locked && input.value.trim() !== "" && Number.isFinite(v) && Math.abs(v) <= 1e5) g.at = v;
@@ -2641,6 +2644,10 @@ $("right").addEventListener("change", (e) => {
   if (t.dataset.k) applyField(t.dataset.k, t);
 });
 $("right").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
+  if (b) action(b.dataset.a as string);
+});
+$("ghost-box").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
   if (b) action(b.dataset.a as string);
 });

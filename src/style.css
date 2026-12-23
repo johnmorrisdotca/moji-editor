@@ -284,18 +284,39 @@ main {
   position: absolute;
   top: 54px;
   left: 40px;
+  right: 10px;
   height: 26px;
   display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
   pointer-events: none;
 }
+#ghost-box,
 #set,
 #other {
   display: flex;
+  flex: none;
   gap: 3px;
   align-items: center;
   pointer-events: auto;
+}
+#ghost-box input {
+  width: 96px;
+  height: 24px;
+}
+#ghost-box button {
+  height: 24px;
+  padding: 0 6px;
+}
+#set {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+#set > * {
+  flex: none;
 }
 #set:empty,
 #other:empty {

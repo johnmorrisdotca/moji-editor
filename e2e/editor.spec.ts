@@ -442,7 +442,7 @@ for (const width of [1600, 1200]) {
     for (const [name, inside] of [
       ["Glyph", "#strokes"],
       ["Versions", "#versions"],
-      ["Ghosts", "#ghosts"],
+      ["Ghosts", "#ghost-align"],
       ["Guides", "#guide-list"],
     ] as const) {
       await tab(page, name);
@@ -480,6 +480,90 @@ for (const width of [1600, 1200]) {
     await expect(page.locator("#status")).toBeHidden();
     expect(await path(page)).toBe(AMP);
     expect(await boxes()).toEqual(before);
+  });
+}
+
+for (const width of [1600, 1200]) {
+  test(`the ghost characters box stays above the canvas whichever tab is open, and a long row of chips scrolls inside its strip, at ${width} px wide`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.setViewportSize({ width, height: 900 });
+    await openAmpersand(page);
+    const box = page.locator("#ghosts");
+    const chips = page.locator("#set button");
+    const places = async () => ({
+      canvas: await page.locator("#canvas").boundingBox(),
+      strip: await page.locator("#strip").boundingBox(),
+      box: await box.boundingBox(),
+      behind: await page.locator("#ghost-behind").boundingBox(),
+      beside: await page.locator("#ghost-beside").boundingBox(),
+    });
+    const inOneRow = async () => {
+      const strip = (await page.locator("#strip").boundingBox()) as { x: number; y: number; width: number; height: number };
+      const parts = await page.locator("#strip > *").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()));
+      expect(strip.height).toBe(26);
+      for (const r of parts) {
+        expect(r.top).toBeGreaterThanOrEqual(strip.y);
+        expect(r.bottom).toBeLessThanOrEqual(strip.y + strip.height);
+        expect(r.left).toBeGreaterThanOrEqual(strip.x);
+        expect(r.right).toBeLessThanOrEqual(strip.x + strip.width + 0.5);
+      }
+    };
+
+    await expect(box).toHaveValue("8PR");
+    await expect(chips).toHaveText(["&", "8", "P", "R"]);
+    const before = await places();
+    for (const name of ["Glyph", "Versions", "Ghosts", "Guides", "Selection"]) {
+      await tab(page, name);
+      await expect(page.locator("#tabs button.on")).toHaveText(name);
+      await expect(box).toBeVisible();
+      await expect(page.locator("#ghost-behind")).toBeVisible();
+      await expect(page.locator("#ghost-beside")).toBeVisible();
+      await expect(page.locator("#other button")).toHaveText(["Over", "Beside"]);
+      expect(await places()).toEqual(before);
+    }
+    await inOneRow();
+
+    await box.fill("8");
+    await expect(chips).toHaveText(["&", "8"]);
+    await expect(page.locator("#canvas g.ghost")).toHaveCount(1);
+    expect(await places()).toEqual(before);
+    await box.fill("");
+    await expect(chips).toHaveCount(0);
+    await expect(page.locator("#canvas g.ghost")).toHaveCount(0);
+    expect(await places()).toEqual(before);
+
+    await box.fill("28AEFGHMPQRW[]");
+    await expect(chips).toHaveCount(15);
+    await expect(page.locator("#canvas g.ghost")).toHaveCount(14);
+    expect(await places()).toEqual(before);
+    await inOneRow();
+    const room = await page.locator("#set").evaluate((e) => ({ all: e.scrollWidth, seen: e.clientWidth }));
+    if (width === 1200) expect(room.all).toBeGreaterThan(room.seen);
+    else expect(room.all).toBe(room.seen);
+    await expect(page.locator("#other button")).toHaveText(["Over", "Beside"]);
+
+    await page.locator("#ghost-beside").click();
+    await expect(page.locator("#ghost-beside")).toHaveClass(/on/);
+    await page.locator("#ghost-behind").click();
+    await expect(page.locator("#ghost-behind")).toHaveClass(/on/);
+    expect(await places()).toEqual(before);
+
+    await chips.last().click();
+    await expect(page.locator("#glyph-title")).toContainText("U+005D");
+    await expect(page.locator("#set button.on")).toHaveText("]");
+    const seen = await page.locator("#set").evaluate((e) => {
+      const [all, on] = [e.getBoundingClientRect(), (e.querySelector(".on") as HTMLElement).getBoundingClientRect()];
+      return on.left >= all.left - 0.5 && on.right <= all.right + 0.5;
+    });
+    expect(seen).toBe(true);
+    await expect(box).toHaveValue("28AEFGHMPQRW[]");
+    expect(await places()).toEqual(before);
+    await inOneRow();
+    await shot(page, `35-ghost-box-above-the-canvas-${width}.png`);
+    expect(errors).toEqual([]);
   });
 }
 
