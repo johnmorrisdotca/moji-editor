@@ -9,7 +9,7 @@ type FontDetail = {
   upm: number;
   baseline: number;
   mode: "skeleton" | "outline";
-  guides: { y: number; label: string }[];
+  guides: { y: number; label: string; line?: boolean }[];
   chars: [number, string][];
   glyphs?: Record<string, Record<string, M.GlyphData>>;
   preview: string;
@@ -29,10 +29,19 @@ type Target =
 type RefFrom = { key: string; s: number; c: number; i: number; t: number | null };
 type Drag =
   | { kind: "pan"; cx: number; cy: number; vx: number; vy: number }
-  | { kind: "nodes"; start: G.Pt; grab: G.Pt; base: [G.Node, G.Node][]; before: string; moved: boolean; twice: Target | null }
-  | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean }
+  | {
+      kind: "nodes";
+      start: G.Pt;
+      grab: G.Pt;
+      base: [G.Node, G.Node][];
+      before: string;
+      moved: boolean;
+      twice: Target | null;
+      exact?: boolean;
+    }
+  | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean; exact?: boolean }
   | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
-  | { kind: "pen"; ref: Ref; cx: number; cy: number };
+  | { kind: "pen"; ref: Ref; cx: number; cy: number; exact?: boolean };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
@@ -53,6 +62,13 @@ type Fit = { sy: number; ty: number };
  */
 let fits: Record<string, Fit> = {};
 let rawView = false;
+/** Where every point of the fitted weight on the canvas was after the last finished edit, in the script's own heights. */
+let known: Set<string> | null = null;
+/** Set by an edit that snaps (a drag, a whole nudge, Align): the points it moved are saved on whole numbers. */
+let wholeNext = false;
+let otherMode: "" | "over" | "beside" = "";
+let otherPlaced: { dx: number; doc: M.Doc; label: string } | null = null;
+const differs = new Map<string, boolean>();
 let linked = false;
 let edits: Record<string, M.EditFile> = {};
 let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
@@ -82,7 +98,7 @@ let pen: { s: number; c: number } | null = null;
 let undoStack: string[] = [];
 let redoStack: string[] = [];
 let drag: Drag | null = null;
-type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number; point?: boolean };
+type Hover = { id: string; char: string; width: number; a: G.Node; b: G.Node; dx: number; moved: number; point?: boolean };
 let pointer: { clientX: number; clientY: number } | null = null;
 let hoverId = "";
 let hoverFrame = 0;
@@ -125,6 +141,86 @@ function settle() {
     if (f) fits[w] = f;
     else delete fits[w];
   }
+}
+function remember() {
+  known = fits[weight] ? M.pointKeys(stored()) : null;
+}
+function copyToLinked() {
+  if (!linked) return;
+  const from = stored();
+  for (const w of font.weights) {
+    if (w === weight || !docs[w]) continue;
+    const to = stored(w);
+    M.copyLines(from, to, isBold(w));
+    const f = fits[w];
+    docs[w] = f ? M.fitDoc(to, f.sy, f.ty) : to;
+  }
+}
+/**
+ * The end of one edit. In a fitted view a snapped edit lands on whole numbers as built, which are not whole in the
+ * script's own heights: the points it moved are put on whole numbers there, and drawn again from them. Then the linked
+ * weight gets the lines and each weight's fit is worked out again.
+ */
+function finishEdit() {
+  const f = fits[weight];
+  if (f && known && wholeNext && snap) {
+    const raw = stored();
+    if (M.roundMoved(raw, known)) docs[weight] = M.fitDoc(raw, f.sy, f.ty);
+  }
+  wholeNext = false;
+  copyToLinked();
+  settle();
+  remember();
+}
+const otherWeight = () => font.weights.find((w) => w !== weight && docs[w]);
+/** A font guide's height on the canvas: a centre-line height follows the fit of the glyph being edited. */
+function guideY(g: FontDetail["guides"][number]): number {
+  const f = fits[weight];
+  return g.line && f ? g.y * f.sy + f.ty : g.y;
+}
+/** How the two weights of the glyph on the canvas stand to each other, from the lines as they are now. */
+function weightsNow(): (ReturnType<typeof M.compareWeights> & { other: string }) | null {
+  const other = otherWeight();
+  const [mine, theirs] = [originals[weight], other ? originals[other] : undefined];
+  if (!other || !mine || !theirs || mine.mode !== "skeleton") return null;
+  return { ...M.compareWeights({ now: stored(), original: mine }, { now: stored(other), original: theirs }), other };
+}
+/** The same for any glyph of the font, from its saved drafts: true when its weights are out of step. */
+function weightsDiffer(k: string): boolean {
+  if (k === key) return (weightsNow()?.state ?? "in step") !== "in step";
+  const [a, b] = font.weights;
+  if (!a || !b || font.mode !== "skeleton" || (!edits[`${k}-${a}`] && !edits[`${k}-${b}`])) return false;
+  let found = differs.get(k);
+  if (found === undefined) {
+    const of = (w: string) => ({ now: effectiveDoc(w, k), original: originalDoc(w, k) });
+    const [mine, theirs] = [of(a), of(b)];
+    found = Boolean(
+      mine.now && mine.original && theirs.now && theirs.original && M.compareWeights(mine as never, theirs as never).state !== "in step",
+    );
+    differs.set(k, found);
+  }
+  return found;
+}
+
+function ask(text: string, choices: string[]): Promise<string> {
+  const box = $<HTMLDialogElement>("ask");
+  $("ask-text").textContent = text;
+  $("ask-buttons").innerHTML = choices.map((c) => `<button type="button" data-choice="${esc(c)}">${esc(c)}</button>`).join("");
+  return new Promise((done) => {
+    const finish = (answer: string) => {
+      box.removeEventListener("close", closed);
+      $("ask-buttons").onclick = null;
+      if (box.open) box.close();
+      done(answer);
+    };
+    const closed = () => finish("Cancel");
+    box.addEventListener("close", closed);
+    $("ask-buttons").onclick = (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-choice]");
+      if (b) finish(b.dataset.choice as string);
+    };
+    box.showModal();
+  });
 }
 const contourAt = (r: { s: number; c: number }) => doc().strokes[r.s]?.contours[r.c] as G.Contour;
 const nodeAt = (r: Ref) => contourAt(r).nodes[r.n] as G.Node;
@@ -231,8 +327,25 @@ function findHover(): Hover | null {
   if (!pointer || drag || spaceDown || !docs[weight] || !svg.matches(":hover")) return null;
   const own = Number.parseInt(key, 16);
   const shapes = [
-    ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, char: String.fromCodePoint(own), width: s.width })),
-    ...ghostPlaced.flatMap((g) => g.doc.strokes.map((s) => ({ contours: s.contours, dx: g.dx, dy: 0, char: g.char, width: s.width }))),
+    ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, moved: 0, char: String.fromCodePoint(own), width: s.width })),
+    ...ghostPlaced.flatMap((g) =>
+      g.doc.strokes.map((s) => ({
+        contours: s.contours,
+        dx: g.dx,
+        dy: 0,
+        moved: ghostMode === "behind" ? g.dx : 0,
+        char: g.char,
+        width: s.width,
+      })),
+    ),
+    ...(otherPlaced?.doc.strokes ?? []).map((s) => ({
+      contours: s.contours,
+      dx: otherPlaced?.dx ?? 0,
+      dy: 0,
+      moved: otherMode === "over" ? (otherPlaced?.dx ?? 0) : 0,
+      char: otherPlaced?.label ?? "",
+      width: s.width,
+    })),
   ];
   const at = `${font.id}/${weight}/${key}/${view.x},${view.y},${view.w}`;
   const dot = G.nearestNode(shapes, toDesign(pointer), 6 * unit());
@@ -240,14 +353,14 @@ function findHover(): Hover | null {
     const shape = shapes[dot.shape] as (typeof shapes)[number];
     const n = shape.contours[dot.contour]?.nodes[dot.node] as G.Node;
     const id = `${at}/${shape.char}/${shape.dx}/${dot.shape}/${dot.contour}/point${dot.node}`;
-    return { id, char: shape.char, width: 0, a: n, b: n, dx: shape.dx, point: true };
+    return { id, char: shape.char, width: 0, a: n, b: n, dx: shape.dx, moved: shape.moved, point: true };
   }
   const found = G.nearestSegment(shapes, toDesign(pointer), 6 * unit());
   if (!found) return null;
   const shape = shapes[found.shape] as (typeof shapes)[number];
   const [a, b] = G.segmentNodes(shape.contours[found.hit.contour] as G.Contour, found.hit.segment);
   const id = `${at}/${shape.char}/${shape.dx}/${found.shape}/${found.hit.contour}/${found.hit.segment}`;
-  return { id, char: shape.char, width: shape.width, a, b, dx: shape.dx };
+  return { id, char: shape.char, width: shape.width, a, b, dx: shape.dx, moved: shape.moved };
 }
 
 /**
@@ -321,7 +434,7 @@ function stepSet(by: 1 | -1) {
   if (next && next.key !== key) openGlyph(next.key, true);
 }
 
-const shiftedNote = (dx: number) => (ghostMode !== "behind" || Math.abs(dx) < 0.005 ? "" : ` · shown shifted by ${fmt(dx, 2)}`);
+const shiftedNote = (dx: number) => (Math.abs(dx) < 0.005 ? "" : ` · shown shifted by ${fmt(dx, 2)}`);
 
 function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = "", dx = 0): string[] {
   const line = G.isLine(a, b);
@@ -389,7 +502,7 @@ function renderMeasure(hover: Hover | null) {
     const one = sel.nodes.length === 1 && !sel.handle ? contourAt(sel.nodes[0] as Ref)?.nodes[(sel.nodes[0] as Ref).n] : null;
     const g = one && one !== hover.a ? G.gap(one, { x: hover.a.x + hover.dx, y: hover.a.y }) : null;
     return put("m-hov", [
-      `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}${shiftedNote(hover.dx)}`,
+      `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}${shiftedNote(hover.moved)}`,
       g ? `${fmt(g.distance, 2)} from selected · angle ${fmt(g.angle, 2)}°` : "",
       g ? `across ${fmt(Math.abs(g.across), 2)} · up/down ${fmt(Math.abs(g.down), 2)}` : "",
     ]);
@@ -404,7 +517,7 @@ function renderMeasure(hover: Hover | null) {
       hover.a,
       hover.b,
       both ? ` · ${turn > 0 ? "+" : ""}${fmt(turn, 2)}° from selected` : "",
-      hover.dx,
+      hover.moved,
     ),
   );
 }
@@ -432,8 +545,9 @@ function renderCanvas() {
   out += `<path class="g1" d="${g1}"/><path class="g2" d="${g2}"/>`;
   const fs = 11 * u;
   font.guides.forEach((g, i) => {
-    out += `<line class="guide" x1="${x0}" x2="${x1}" y1="${g.y}" y2="${g.y}"/>`;
-    out += `<text x="${x0 + (8 + (i % 2) * 120) * u}" y="${g.y - 3 * u}" font-size="${fs}">${esc(g.label)}</text>`;
+    const y = guideY(g);
+    out += `<line class="guide" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
+    out += `<text x="${x0 + (8 + (i % 2) * 120) * u}" y="${y - 3 * u}" font-size="${fs}">${esc(g.label)}${y === g.y ? "" : ` · as built ${fmt(y)}`}</text>`;
   });
   const metrics = M.docMetrics(d);
   const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
@@ -442,9 +556,28 @@ function renderCanvas() {
   out += `<text class="m" x="${left + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">left edge</text>`;
   out += `<text class="m" x="${right + 4 * u}" y="${y0 + 78 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
 
-  ghostPlaced = [];
+  otherPlaced = null;
   let cursor = right;
   const ink = drag && inkAtDown ? inkAtDown : metrics.box;
+  let otherLines = "";
+  const ow = otherMode ? otherWeight() : undefined;
+  if (ow && docs[ow]) {
+    const od = docs[ow] as M.Doc;
+    const raw = stored(ow);
+    const om = M.docMetrics(raw);
+    const dx = otherMode === "over" ? G.inkShift(ink, om.box, ghostAlign) : cursor + om.shift;
+    const of = fits[ow];
+    otherPlaced = { dx, doc: od, label: `${String.fromCodePoint(Number.parseInt(key, 16))} ${ow}` };
+    out += `<g class="other" transform="translate(${dx} 0)">${of ? `<g transform="matrix(1 0 0 ${of.sy} 0 ${of.ty})">${strokesMarkup(raw)}</g>` : strokesMarkup(raw)}</g>`;
+    otherLines = `<g class="other" transform="translate(${dx} 0)">${od.strokes.map((s) => `<path class="cl" d="${G.serialisePath(s.contours)}"/>`).join("")}</g>`;
+    if (otherMode === "beside") {
+      const end = cursor + om.advance;
+      out += `<line class="metric" x1="${end}" x2="${end}" y1="${y0}" y2="${y1}"/>`;
+      out += `<text class="ow" x="${cursor + 4 * u}" y="${y0 + 110 * u}" font-size="${fs}">${esc(ow)} · advance ${om.advance}</text>`;
+      cursor = end;
+    } else out += `<text class="ow" x="${left + 4 * u}" y="${y0 + 110 * u}" font-size="${fs}">${esc(ow)} over ${esc(weight)}</text>`;
+  }
+  ghostPlaced = [];
   for (const { key: k, char: ch } of workingSet()) {
     const gd = k !== key ? effectiveDoc(weight, k) : null;
     if (!gd) continue;
@@ -458,7 +591,7 @@ function renderCanvas() {
     for (const s of seen.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
     out += "</g>";
     if (ghostMode === "beside" && gm.box)
-      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 78 * u}" font-size="${fs}">${esc(ch)}</text>`;
+      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 94 * u}" font-size="${fs}">${esc(ch)}</text>`;
   }
 
   if (showBuilt && d.mode === "skeleton") {
@@ -472,6 +605,7 @@ function renderCanvas() {
 
   const fit = fits[weight];
   if (showFill) out += fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(stored())}</g>` : strokesMarkup(d);
+  out += otherLines;
   d.strokes.forEach((s, si) => {
     out += `<path class="cl${si === active || d.strokes.length === 1 ? "" : " dim"}" d="${G.serialisePath(s.contours)}"/>`;
   });
@@ -755,6 +889,12 @@ function renderInspector() {
 }
 
 const stateOf = (k: string) => M.glyphState(font.weights.map((w) => edits[`${k}-${w}`]));
+/** Confirmed in one weight while another weight is not. */
+const halfConfirmed = (k: string) =>
+  M.unconfirmedWeights(
+    font.weights.map((w) => edits[`${k}-${w}`]),
+    font.weights,
+  ).length > 0;
 
 function renderChrome() {
   if (!key) return;
@@ -771,7 +911,7 @@ function renderChrome() {
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
   for (const b of $("ghost-align").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.a === `ghost-align:${ghostAlign}`);
-    b.disabled = ghostMode !== "behind";
+    b.disabled = ghostMode !== "behind" && otherMode !== "over";
   }
   $<HTMLButtonElement>("undo").disabled = !undoStack.length;
   $<HTMLButtonElement>("redo").disabled = !redoStack.length;
@@ -797,7 +937,13 @@ function renderChrome() {
         : s?.state === "draft"
           ? "draft"
           : "";
-  $("glyph-title").textContent = `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}${stand ? `  ·  ${stand}` : ""}`;
+  const apart = weightsNow();
+  $("glyph-title").textContent =
+    `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}${stand ? `  ·  ${stand}` : ""}${apart && apart.state !== "in step" ? "  ·  weights differ" : ""}`;
+  const ow = otherWeight();
+  $("other").innerHTML = ow
+    ? `<span>${esc(ow)}</span>${(["over", "beside"] as const).map((m) => `<button type="button" data-other="${m}" class="${otherMode === m ? "on" : ""}" title="Show this glyph in ${esc(ow)} ${m === "over" ? "over the one being edited" : "beside the one being edited"}; click again to hide it. It is only shown: ${esc(ow)} is edited after W.">${m === "over" ? "Over" : "Beside"}</button>`).join("")}`
+    : "";
   const set = workingSet();
   $("set").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   $("set").innerHTML =
@@ -809,6 +955,8 @@ function renderChrome() {
     c.classList.toggle("on", c.dataset.key === key);
     c.classList.toggle("edited", state === "draft" || state === "changed");
     c.classList.toggle("confirmed", state === "confirmed" || state === "changed");
+    c.classList.toggle("half", halfConfirmed(c.dataset.key as string));
+    c.classList.toggle("differ", weightsDiffer(c.dataset.key as string));
   }
 }
 
@@ -836,6 +984,7 @@ function restore(s: string) {
   sel = { nodes: [], seg: null, handle: null };
   pen = null;
   settle();
+  remember();
   markDirty();
   renderAll();
 }
@@ -851,17 +1000,8 @@ function markDirty() {
 function touch() {
   const d = doc();
   if (active >= d.strokes.length) active = Math.max(0, d.strokes.length - 1);
-  if (linked) {
-    const from = stored();
-    for (const w of font.weights) {
-      if (w === weight || !docs[w]) continue;
-      const to = stored(w);
-      M.copyLines(from, to, isBold(w));
-      const f = fits[w];
-      docs[w] = f ? M.fitDoc(to, f.sy, f.ty) : to;
-    }
-  }
-  if (!drag) settle();
+  if (drag) copyToLinked();
+  else finishEdit();
   markDirty();
   renderAll();
 }
@@ -896,6 +1036,7 @@ async function saveNow(note?: string) {
       { original: edits[`${k}-${w}`]?.original, tags: v?.tags, chosen: v?.chosen ?? undefined },
     );
     edits[`${k}-${w}`] = file;
+    differs.delete(k);
     const body = JSON.stringify(file);
     jobs.push(
       getJson(`/api/edits/${font.id}/${k}-${w}`, {
@@ -1032,12 +1173,59 @@ function choose(name: string, on: boolean) {
   versionsChanged(on ? `Confirmed “${name}”` : `“${name}” is no longer confirmed`);
 }
 
-/** The top bar's Confirm: the shape on the canvas becomes the confirmed one, tagged first when no tag holds it yet. */
-function confirmNow() {
+/**
+ * Confirm the shape on the canvas as final for the font, tagged first when no tag holds it yet. When another weight
+ * would be left without a confirmed version of that name, this asks whether to confirm it too.
+ */
+async function confirmNow(typed = "") {
   const s = standing();
   if (s.state === "confirmed") return;
-  if (s.same) choose(s.same.name, true);
-  else addTag(tagName.trim() || freeName(), true);
+  const name = s.same?.name ?? (typed || tagName.trim() || freeName());
+  const mine = tagWeights();
+  const behind = font.weights.filter((w) => {
+    const v = versions[w];
+    if (mine.includes(w) || !docs[w] || !v) return false;
+    const held = v.tags.find((t) => t.name === name);
+    return !(v.chosen === name && held && M.sameShape(held, M.docToVersion(stored(w))));
+  });
+  const alone = () => (s.same ? choose(s.same.name, true) : addTag(name, true));
+  if (!behind.length) return alone();
+  const w = weightsNow();
+  const others = behind.join(" and ");
+  const what = !w?.shared
+    ? `${others} has its own drawing for this glyph, so Both confirms ${others} as it is now.`
+    : w.state === "in step"
+      ? "The lines are the same in both."
+      : `Both copies these lines to ${others} first; ${others} keeps its stroke widths and cuts.`;
+  const only = `${weight} only`;
+  const answer = await ask(`Confirm ${weight} only, or both weights, as “${name}”? ${what}`, ["Both", only, "Cancel"]);
+  if (answer === only) return alone();
+  if (answer !== "Both") return;
+  if (!s.same && versions[weight]?.tags.some((t) => t.name === name))
+    return setStatus(`There is already a version named “${name}”. Type another name.`);
+  const next: Record<string, M.Doc> = {};
+  for (const o of behind) {
+    const to = M.cloneDoc(stored(o));
+    if (w?.shared && !M.sameLines(stored(), to)) M.copyCentreLines(stored(), to, isBold(o));
+    const held = versions[o]?.tags.find((t) => t.name === name);
+    if (held && !M.sameShape(held, M.docToVersion(to)))
+      return setStatus(`${o} already has a different version named “${name}”. Type another name.`);
+    next[o] = to;
+  }
+  if (behind.some((o) => !M.sameLines(next[o] as M.Doc, stored(o)))) pushUndo();
+  for (const o of behind) {
+    docs[o] = next[o] as M.Doc;
+    delete fits[o];
+  }
+  settle();
+  const at = new Date().toISOString();
+  for (const o of [...mine, ...behind]) {
+    const v = versions[o] as (typeof versions)[string];
+    if (!v.tags.some((t) => t.name === name)) v.tags.push({ name, at, ...M.docToVersion(stored(o)) });
+    v.chosen = name;
+  }
+  tagName = "";
+  versionsChanged(`Confirmed “${name}” in ${[...mine, ...behind].join(" and ")}`);
 }
 
 function startAgain() {
@@ -1100,6 +1288,58 @@ function deleteTag() {
   versionsChanged(`Deleted the version “${tag.name}”`);
 }
 
+/** One line on how the two weights stand to each other, and the buttons that put them in step. Always the same height. */
+function weightsHtml(): string {
+  const w = weightsNow();
+  if (!w) return "";
+  const o = esc(w.other);
+  const draft = edits[`${key}-${w.other}`] ? "did not change" : "has no draft";
+  const own = w.shared ? "" : ` ${o} has its own drawing for this glyph.`;
+  const text =
+    w.state === "in step"
+      ? `Weights in step.${linked ? " Same lines in both." : own}`
+      : w.state === "this changed"
+        ? `${esc(weight)} changed, ${o} ${draft}.${own}`
+        : w.state === "other changed"
+          ? `${o} changed, ${esc(weight)} did not.${own}`
+          : "Both weights changed, differently.";
+  const where = w.state === "in step" || !w.where ? "" : esc(w.where);
+  const off = w.state === "in step" ? "disabled" : "";
+  const buttons = w.shared
+    ? `<button type="button" data-a="copy-other" ${off} title="Give ${o} the centre lines on the canvas. ${o} keeps its own stroke widths and cuts. One undo step.">Copy these lines to ${o}</button><button type="button" data-a="link-weights" ${linked ? "disabled" : ""} title="Copy the lines to ${o} now and keep the two weights the same from here on">Link the weights</button>`
+    : `<button type="button" data-a="other-over" title="Show ${o} over this weight to compare them">Show other weight</button><button type="button" data-a="copy-other" ${M.sameLines(stored(), stored(w.other)) ? "disabled" : ""} title="${o} has its own drawing for this glyph, so this asks first">Copy lines anyway…</button>`;
+  return `<div class="wline${w.state === "in step" ? "" : " apart"}" title="${text}">${text}</div><div class="wline where" title="${where}">${where}</div><div class="fields wbuttons">${buttons}</div>`;
+}
+
+async function copyToOther() {
+  const w = weightsNow();
+  if (!w) return;
+  if (!w.shared) {
+    const go = `Replace ${w.other}'s lines`;
+    const answer = await ask(
+      `${w.other} has its own drawing for this glyph. Replace its centre lines with the ${weight} lines on the canvas? ${w.other} keeps its stroke widths and cuts; Undo brings its own lines back.`,
+      [go, "Cancel"],
+    );
+    if (answer !== go) return;
+  }
+  pushUndo();
+  const to = stored(w.other);
+  M.copyCentreLines(stored(), to, isBold(w.other));
+  docs[w.other] = to;
+  delete fits[w.other];
+  touch();
+  setStatus(`Copied these lines to ${w.other}`);
+}
+
+function setOther(mode: typeof otherMode) {
+  otherMode = mode;
+  if (mode) localStorage.setItem(`moji-other-${font.id}`, mode);
+  else localStorage.removeItem(`moji-other-${font.id}`);
+  if (!handView) fitView();
+  renderCanvas();
+  renderChrome();
+}
+
 function versionsHtml(): string {
   const v = versions[weight];
   if (!v) return "";
@@ -1109,7 +1349,8 @@ function versionsHtml(): string {
     `<label class="ver${picked === value ? " on" : ""}${cls}"><input type="radio" name="ver" data-k="pick" value="${esc(value)}" ${picked === value ? "checked" : ""}/>${body}</label>`;
   const when = (at: string) =>
     new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  let out = row("original", `<span>Original</span><span class="note">the font's own drawing</span>`);
+  let out = weightsHtml();
+  out += row("original", `<span>Original</span><span class="note">the font's own drawing</span>`);
   const file = edits[`${key}-${weight}`];
   if (file && originals[weight] && M.fontMovedOn(file, originals[weight]))
     out += '<div class="note moved">The font\'s drawing changed after this draft began.</div>';
@@ -1144,6 +1385,11 @@ async function openGlyph(k: string, keepSet = false) {
   if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
   if (turn !== opening) return;
   const kept = handView && docs[weight] ? view.x - anchorX() : null;
+  const inkX = () => {
+    const box = docs[weight] && M.docBounds(doc());
+    return box ? G.inkAt(box, ghostAlign) : null;
+  };
+  const before = keepSet && ghostMode === "behind" ? inkX() : null;
   if (key && docs[weight]) histories.set(key, { undo: undoStack, redo: redoStack });
   if (!keepSet) home = k;
   key = k;
@@ -1163,6 +1409,7 @@ async function openGlyph(k: string, keepSet = false) {
   }
   if (!docs[weight]) weight = font.weights.find((w) => docs[w]) ?? weight;
   settle();
+  remember();
   const saved = font.weights.map((w) => edits[`${k}-${w}`]).find(Boolean);
   const [first, second] = font.weights.map((w) => originals[w]);
   linked = saved ? saved.linked : Boolean(first && second && first.mode === "skeleton" && M.sameLines(first, second));
@@ -1175,7 +1422,11 @@ async function openGlyph(k: string, keepSet = false) {
   docCache = new Map();
   setStatus(saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "");
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
-  if (kept === null) fitView();
+  const after = before === null ? null : inkX();
+  if (before !== null && after !== null) {
+    view.x += after - before;
+    rememberView();
+  } else if (kept === null) fitView();
   else view.x = anchorX() + kept;
   renderAll();
   $("grid").querySelector(".cell.on")?.scrollIntoView({ block: "nearest" });
@@ -1192,13 +1443,16 @@ function block(cp: number): string {
 function renderGrid() {
   const present = new Set(font.chars.map((c) => block(c[0])));
   const names = ["All", ...["Latin", "Kana", "Other"].filter((b) => present.has(b) && present.size > 1), "Draft", "Confirmed"];
+  if (font.mode === "skeleton" && font.weights.length > 1) names.push("Differ");
+  const hint: Record<string, string> = { Differ: "Glyphs whose weights are out of step: one weight changed and the other did not" };
   $("filters").innerHTML = names
-    .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}">${n}</button>`)
+    .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}" title="${hint[n] ?? ""}">${n}</button>`)
     .join("");
   const shown = font.chars.filter(([cp, k]) => {
     if (filter === "All") return true;
     if (filter === "Draft") return ["draft", "changed"].includes(stateOf(k));
     if (filter === "Confirmed") return ["confirmed", "changed"].includes(stateOf(k));
+    if (filter === "Differ") return weightsDiffer(k);
     return block(cp) === filter;
   });
   $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
@@ -1227,6 +1481,9 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   ghostText = font.ghosts;
   const align = localStorage.getItem(`moji-ghost-align-${id}`);
   ghostAlign = align === "centre" || align === "right" ? align : "left";
+  const other = localStorage.getItem(`moji-other-${id}`);
+  otherMode = other === "over" || other === "beside" ? other : "";
+  differs.clear();
   histories.clear();
   undoStack = [];
   redoStack = [];
@@ -1258,6 +1515,7 @@ function setWeight(w: string) {
   if (!docs[w] || w === weight) return;
   const kept = handView ? view.x - anchorX() : null;
   weight = w;
+  remember();
   if (!linked) sel = { nodes: [], seg: null, handle: null };
   pen = null;
   active = Math.min(active, doc().strokes.length - 1);
@@ -1479,7 +1737,7 @@ svg.addEventListener("pointerdown", (e) => {
       const second = e.shiftKey && before && !(before.s === hit.ref.s && before.c === hit.ref.c && before.i === hit.ref.i);
       sel = { nodes: ends(hit.ref), seg: hit.ref, handle: null };
       if (second && before) {
-        const heights = font.guides.map((g) => g.y);
+        const heights = font.guides.map(guideY);
         sel.first = before;
         sel.nodes = [...ends(before), ...sel.nodes.filter((r) => !ends(before).some((q) => sameRef(q, r)))];
         pivotFirst = G.endStaysByDefault(contourAt(before), before.i, heights);
@@ -1529,6 +1787,7 @@ svg.addEventListener("pointermove", (e) => {
     let dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) < 3 * unit()) return;
     drag.twice = null;
+    drag.exact = e.altKey;
     if (drag.base.every(([n]) => n.locked)) return setStatus(LOCKED);
     if (e.shiftKey) {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0;
@@ -1553,6 +1812,7 @@ svg.addEventListener("pointermove", (e) => {
     } else to = snapPt(p, e.altKey);
     G.moveHandle(n, drag.ref.which, to, e.metaKey || e.ctrlKey);
     drag.moved = true;
+    drag.exact = e.altKey || e.shiftKey;
     const far = n[drag.ref.which === "in" ? "out" : "in"];
     readout(to, `   handle ${fmt(G.lineAngle(n, to))}°  length ${fmt(G.dist(n, to))}${far ? `  other side ${fmt(G.dist(n, far))}` : ""}`);
     touch();
@@ -1560,6 +1820,7 @@ svg.addEventListener("pointermove", (e) => {
     if (Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
     const n = nodeAt(drag.ref);
     const to = snapPt(p, e.altKey);
+    drag.exact = e.altKey;
     n.out = to;
     n.in = drag.ref.n > 0 ? { x: 2 * n.x - to.x, y: 2 * n.y - to.y } : null;
     n.smooth = drag.ref.n > 0;
@@ -1592,8 +1853,10 @@ svg.addEventListener("pointerup", () => {
   } else if (dr.kind === "nodes" && dr.twice) {
     doubleClick(dr.twice);
   }
-  if (dr.kind !== "pan" && dr.kind !== "marquee" && Object.keys(fits).length) {
-    settle();
+  if (Object.keys(fits).length && (dr.kind === "pen" || ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved))) {
+    wholeNext = !dr.exact;
+    finishEdit();
+    markDirty();
     renderPreview();
   }
   renderCanvas();
@@ -1659,6 +1922,7 @@ function nudge(dx: number, dy: number) {
     const h = n[sel.handle.which] as G.Pt;
     G.moveHandle(n, sel.handle.which, { x: h.x + dx, y: h.y + dy });
   } else for (const r of sel.nodes) G.moveNode(nodeAt(r), dx, dy);
+  wholeNext = Number.isInteger(dx) && Number.isInteger(dy);
   touch();
 }
 
@@ -1684,7 +1948,7 @@ function redo() {
 
 window.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;
-  const inDialog = $<HTMLDialogElement>("paste").open;
+  const inDialog = Boolean(document.querySelector("dialog[open]"));
   // Every single-key shortcut is below this line: in a box where text is typed, keys type and do nothing else.
   if (t.matches("input:not([type=checkbox], [type=radio]), textarea, select") || t.isContentEditable || inDialog) {
     if (!inDialog && ((e.key === "Enter" && t.matches("input")) || e.key === "Escape")) t.blur();
@@ -1872,9 +2136,17 @@ function action(a: string) {
     fitGlyph();
     return renderCanvas();
   }
-  if (a === "tag" || a === "tag-confirm") {
-    addTag(tagName.trim() || freeName(), a === "tag-confirm");
+  if (a === "tag-confirm") return void confirmNow(tagName.trim());
+  if (a === "tag") {
+    addTag(tagName.trim() || freeName(), false);
     return;
+  }
+  if (a === "copy-other") return void copyToOther();
+  if (a === "other-over") return setOther("over");
+  if (a === "link-weights") {
+    pushUndo();
+    linked = true;
+    return touch();
   }
   if (a === "ver:start") return startAgain();
   if (a === "ver:rename") return renameTag();
@@ -1908,6 +2180,7 @@ function action(a: string) {
   if (a === "raw-view") {
     rawView = !rawView;
     settle();
+    remember();
     return renderAll();
   }
   if (a === "paste") {
@@ -1932,8 +2205,10 @@ function action(a: string) {
     return setStatus("This line has locked points: unlock them before deleting the line.");
   if ((a === "lock" || a === "unlock") && sel.nodes.length) G.setLocked(sel.nodes.map(nodeAt), a === "lock");
   else if (a === "even" && one) G.evenHandles(nodeAt(one), sel.handle?.which);
-  else if (name === "align" && sel.nodes.length > 1) G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
-  else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
+  else if (name === "align" && sel.nodes.length > 1) {
+    G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
+    wholeNext = snap;
+  } else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
   else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
   else if (a === "add-mid" && sel.seg) {
@@ -2025,6 +2300,7 @@ async function revert() {
   dirty = false;
   await Promise.all(font.weights.map((w) => getJson(`/api/edits/${font.id}/${key}-${w}`, { method: "DELETE" })));
   for (const w of font.weights) delete edits[`${key}-${w}`];
+  differs.delete(key);
   undoStack = [];
   redoStack = [];
   await openGlyph(key, true);
@@ -2108,7 +2384,11 @@ $("zoom-fit").addEventListener("click", () => {
   renderCanvas();
 });
 $("revert").addEventListener("click", revert);
-$("confirm").addEventListener("click", confirmNow);
+$("confirm").addEventListener("click", () => confirmNow());
+$("other").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-other]");
+  if (b) setOther(otherMode === b.dataset.other ? "" : (b.dataset.other as typeof otherMode));
+});
 $("paste-replace").addEventListener("click", () => pasteInto(true));
 $("paste-add").addEventListener("click", () => pasteInto(false));
 window.addEventListener("beforeunload", () => {

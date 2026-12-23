@@ -4,7 +4,9 @@ import {
   boldFit,
   boldGain,
   cloneDoc,
+  compareWeights,
   confirmedGlyphs,
+  copyCentreLines,
   copyLines,
   docBounds,
   docFromEdit,
@@ -20,9 +22,12 @@ import {
   type GlyphData,
   glyphState,
   nextTagName,
+  pointKeys,
+  roundMoved,
   sameLines,
   sameShape,
   type Tag,
+  unconfirmedWeights,
   unfitDoc,
 } from "../src/model.ts";
 
@@ -323,5 +328,124 @@ describe("versions of a glyph", () => {
     expect(list[0]?.strokes[0]?.d).toBe(AMP.replace("M707", "M720"));
     expect(list[0]?.original).toEqual([{ d: AMP, width: 105 }]);
     expect(list[0]?.confirmedAt).toBe("at a");
+  });
+});
+
+describe("two weights of one glyph", () => {
+  const P = "M75 700 V75 H376 C587 75 587 345 376 345 H75";
+  const HEAVY = "M75 723 V75 H397 C619 75 619 345 397 345 H75";
+  const pair = (d: string, width: number, trim: [number, number] | null = null) =>
+    docFromGlyph(glyph(d, width, { strokes: [{ d, weight: 150, gain: width === 150 ? null : 1.3, width, trim, m: null }] }));
+  const moved = (doc: ReturnType<typeof pair>, dx: number, dy: number, node = 2) => {
+    const next = cloneDoc(doc);
+    const n = next.strokes[0]?.contours[0]?.nodes[node] as Node;
+    n.x += dx;
+    n.y += dy;
+    return next;
+  };
+
+  it("are in step while lines the font shares stay the same", () => {
+    const [r, b] = [pair(P, 150), pair(P, 195)];
+    expect(compareWeights({ now: r, original: r }, { now: b, original: b })).toEqual({ shared: true, state: "in step", where: "" });
+    const both = [moved(r, 10, 0), moved(b, 10, 0)] as const;
+    expect(compareWeights({ now: both[0], original: r }, { now: both[1], original: b }).state).toBe("in step");
+  });
+
+  it("says which weight changed, where and by how much", () => {
+    const [r, b] = [pair(P, 150), pair(P, 195)];
+    const mine = compareWeights({ now: moved(r, 12, -5), original: r }, { now: b, original: b });
+    expect(mine).toEqual({ shared: true, state: "this changed", where: "line 1, point 3 is 13 away (12 across, -5 down)" });
+    expect(compareWeights({ now: b, original: b }, { now: moved(r, 12, -5), original: r }).state).toBe("other changed");
+    const apart = compareWeights({ now: moved(r, 12, 0), original: r }, { now: moved(moved(b, 0, 9), 3, 0, 3), original: b });
+    expect(apart.state).toBe("both changed");
+    expect(apart.where).toBe("line 1, point 3 is 15 away (12 across, -9 down), and 1 more");
+    const fewer = cloneDoc(b);
+    fewer.strokes[0]?.contours[0]?.nodes.pop();
+    expect(compareWeights({ now: r, original: r }, { now: fewer, original: b }).where).toBe("line 1 has 5 points here, 4 there");
+  });
+
+  it("compares each weight with its own original where one has a drawing of its own", () => {
+    const [r, b] = [pair(P, 150), pair(HEAVY, 195)];
+    expect(compareWeights({ now: r, original: r }, { now: b, original: b })).toEqual({ shared: false, state: "in step", where: "" });
+    expect(compareWeights({ now: moved(r, 5, 0), original: r }, { now: b, original: b })).toEqual({
+      shared: false,
+      state: "this changed",
+      where: "",
+    });
+    expect(compareWeights({ now: r, original: r }, { now: moved(b, 5, 0), original: b }).state).toBe("other changed");
+    expect(compareWeights({ now: moved(r, 5, 0), original: r }, { now: moved(b, 7, 0), original: b }).state).toBe("in step");
+  });
+
+  it("copies the centre lines to the other weight and keeps its widths, gain, cuts and bearings", () => {
+    const r = moved(pair(P, 150, [-50, 700]), 20, 0);
+    r.sides = [40, 40];
+    const b = pair(P, 195, [-50, 723]);
+    copyCentreLines(r, b, true);
+    expect(sameLines(r, b)).toBe(true);
+    expect(b.strokes[0]).toMatchObject({ width: 195, weight: 150, gain: 1.3, trim: [-50, 723] });
+    expect(b.sides).toEqual([62, 62]);
+    r.strokes.push({ ...(r.strokes[0] as (typeof r.strokes)[0]), contours: parsePath("M0 0 H100"), width: 138, trim: [0, 700] });
+    copyCentreLines(r, b, true);
+    expect(b.strokes).toHaveLength(2);
+    expect(b.strokes[1]).toMatchObject({ width: Math.round(138 * 1.3), trim: [0, 700] });
+    expect(b.strokes[0]?.trim).toEqual([-50, 723]);
+  });
+
+  it("names the weights left unconfirmed beside a confirmed one, with what they hold", () => {
+    const file = (weight: string, d: string, chosen?: string): EditFile => {
+      const o = pair(P, 150);
+      const now = docFromGlyph(glyph(d, 150, { strokes: [{ d, weight: 150, gain: null, width: 150, trim: null, m: null }] }));
+      const tags = chosen ? [{ name: chosen, at: "2026-12-23T00:00:00.000Z", ...docToVersion(now) }] : [];
+      return docToEdit(now, o, { ...meta, weight }, "2026-12-23T00:00:00.000Z", { tags, chosen });
+    };
+    const weights = ["Regular", "Bold"];
+    expect(unconfirmedWeights([file("Regular", HEAVY, "v1"), undefined], weights)).toEqual([{ weight: "Bold", draft: "none" }]);
+    expect(unconfirmedWeights([file("Regular", HEAVY, "v1"), file("Bold", P)], weights)).toEqual([
+      { weight: "Bold", draft: "same as font" },
+    ]);
+    expect(unconfirmedWeights([file("Regular", HEAVY), file("Bold", HEAVY, "v1")], weights)).toEqual([
+      { weight: "Regular", draft: "differs" },
+    ]);
+    expect(unconfirmedWeights([file("Regular", HEAVY, "v1"), file("Bold", HEAVY, "v1")], weights)).toEqual([]);
+    expect(unconfirmedWeights([file("Regular", HEAVY), undefined], weights)).toEqual([]);
+  });
+
+  it("puts only the moved points on whole numbers, in the script's own heights", () => {
+    const regular = pair(P, 150);
+    const bold = docFromGlyph(glyph("M75 723.37 V75 H397 C619 75 619 345 397 345 H75", 195));
+    const fit = boldFit(regular, bold) as { sy: number; ty: number };
+    const before = pointKeys(bold);
+    const built = fitDoc(bold, fit.sy, fit.ty);
+    const corner = built.strokes[0]?.contours[0]?.nodes[2] as Node;
+    const dy = Math.round(corner.y) + 20 - corner.y;
+    corner.x += 13;
+    corner.y += dy;
+    if (corner.out) corner.out = { x: corner.out.x + 13, y: corner.out.y + dy };
+    const stored = unfitDoc(built, fit.sy, fit.ty);
+    const raw = stored.strokes[0]?.contours[0]?.nodes[2] as Node;
+    expect(Number.isInteger(raw.y)).toBe(false);
+    expect(roundMoved(stored, before)).toBe(true);
+    expect([raw.x, Number.isInteger(raw.y), Number.isInteger(raw.out?.y)]).toEqual([410, true, true]);
+    expect((raw.out?.y as number) - raw.y).toBeCloseTo(0, 9);
+    expect(Math.abs(raw.y * fit.sy + fit.ty - corner.y)).toBeLessThan(0.5);
+    const nodes = stored.strokes[0]?.contours[0]?.nodes as Node[];
+    expect(nodes[0]?.y).toBe(723.37);
+    expect(nodes.filter((_, i) => i !== 2).map((n) => [n.x, n.y])).toEqual(
+      bold.strokes[0]?.contours[0]?.nodes.filter((_, i) => i !== 2).map((n) => [n.x, n.y]),
+    );
+    expect(roundMoved(stored, pointKeys(stored))).toBe(false);
+    const copy = cloneDoc(regular);
+    copyLines(stored, copy, false);
+    expect(copy.strokes[0]?.contours[0]?.nodes.every((n, i) => i === 0 || (Number.isInteger(n.x) && Number.isInteger(n.y)))).toBe(true);
+  });
+
+  it("rounds a handle that was moved on its own and leaves its point alone", () => {
+    const doc = pair(P, 150);
+    const before = pointKeys(doc);
+    const n = doc.strokes[0]?.contours[0]?.nodes[2] as Node;
+    n.out = { x: 590.4, y: 80.6 };
+    expect(roundMoved(doc, before)).toBe(true);
+    expect(n.out).toEqual({ x: 590, y: 81 });
+    expect([n.x, n.y]).toEqual([376, 75]);
   });
 });

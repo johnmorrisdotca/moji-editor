@@ -12,7 +12,7 @@ type FontConfig = {
   name: string;
   weights: Record<string, string>;
   skeleton?: { script: string; python: string; env?: Record<string, string> };
-  guides?: { y: number; label: string }[];
+  guides?: { y: number; label: string; line?: boolean }[];
   preview?: string;
   ghosts?: string;
 };

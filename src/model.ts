@@ -2,6 +2,7 @@ import {
   type Box,
   type Contour,
   cloneContours,
+  formatNumber,
   invertMatrix,
   lockedIndexes,
   type Matrix,
@@ -306,4 +307,137 @@ export function copyLines(from: Doc, to: Doc, toBold: boolean): void {
   });
   to.sides = [...from.sides];
   to.advance = from.advance;
+}
+
+/**
+ * Copy only the centre lines of one weight onto another. Each line that the other weight already has keeps its own
+ * stroke width, gain and cuts, and the glyph keeps its own bearings and advance; a line it lacks comes over whole.
+ */
+export function copyCentreLines(from: Doc, to: Doc, toBold: boolean): void {
+  const made = cloneDoc(to);
+  copyLines(from, made, toBold);
+  to.strokes = made.strokes.map((s, i) => {
+    const old = to.strokes[i];
+    return old ? { ...s, trim: old.trim && [...old.trim], m: old.m } : s;
+  });
+}
+
+export type WeightsState = "in step" | "this changed" | "other changed" | "both changed";
+
+/**
+ * How two weights of one glyph stand to each other. Where the font draws both from the same centre lines (shared), they
+ * are in step when the lines are still the same. Where a weight has a drawing of its own, each is compared with its own
+ * original: in step when neither has changed or both have.
+ */
+export function compareWeights(
+  mine: { now: Doc; original: Doc },
+  other: { now: Doc; original: Doc },
+): { shared: boolean; state: WeightsState; where: string } {
+  const shared = sameLines(mine.original, other.original);
+  const changed = [!sameLines(mine.now, mine.original), !sameLines(other.now, other.original)];
+  const state: WeightsState =
+    shared && sameLines(mine.now, other.now)
+      ? "in step"
+      : changed[0] && !changed[1]
+        ? "this changed"
+        : changed[1] && !changed[0]
+          ? "other changed"
+          : shared
+            ? "both changed"
+            : "in step";
+  return { shared, state, where: state === "in step" || !shared ? "" : firstDifference(mine.now, other.now) };
+}
+
+/** The first place two glyphs' centre lines part: which line, which point, and by how much. */
+export function firstDifference(a: Doc, b: Doc): string {
+  if (a.strokes.length !== b.strokes.length) return `${a.strokes.length} lines here, ${b.strokes.length} there`;
+  let first = "";
+  let count = 0;
+  a.strokes.forEach((s, si) => {
+    const [p, q] = [s.contours.flatMap((c) => c.nodes), (b.strokes[si] as Stroke).contours.flatMap((c) => c.nodes)];
+    if (p.length !== q.length || s.contours.length !== (b.strokes[si] as Stroke).contours.length) {
+      count++;
+      first ||= `line ${si + 1} has ${p.length} points here, ${q.length} there`;
+      return;
+    }
+    p.forEach((n, ni) => {
+      const m = q[ni] as (typeof q)[number];
+      const moved = Math.hypot(m.x - n.x, m.y - n.y);
+      const handles = (["in", "out"] as const).some(
+        (h) => Math.hypot((m[h]?.x ?? m.x) - (n[h]?.x ?? n.x), (m[h]?.y ?? m.y) - (n[h]?.y ?? n.y)) > 0.005,
+      );
+      if (moved <= 0.005 && !handles) return;
+      count++;
+      first ||=
+        moved > 0.005
+          ? `line ${si + 1}, point ${ni + 1} is ${formatNumber(moved, 1)} away (${formatNumber(n.x - m.x, 1)} across, ${formatNumber(n.y - m.y, 1)} down)`
+          : `line ${si + 1}, point ${ni + 1}: the handles differ`;
+    });
+  });
+  return count > 1 ? `${first}, and ${count - 1} more` : first;
+}
+
+/**
+ * For a glyph that is confirmed in some weights and not in others, what the others hold: no draft, a draft that is
+ * still the font's own lines, or one that differs. Empty when every weight is confirmed or none is.
+ */
+export function unconfirmedWeights(
+  files: (EditFile | undefined)[],
+  weights: string[],
+): { weight: string; draft: "none" | "same as font" | "differs" }[] {
+  if (!files.some((f) => f && chosenTag(f))) return [];
+  return weights.flatMap((weight) => {
+    const f = files.find((x) => x?.weight === weight);
+    if (f && chosenTag(f)) return [];
+    const same =
+      f && f.original.length === f.strokes.length && f.original.every((o, i) => o.d === f.strokes[i]?.d && o.width === f.strokes[i]?.width);
+    return [{ weight, draft: !f ? ("none" as const) : same ? ("same as font" as const) : ("differs" as const) }];
+  });
+}
+
+const pointKey = (kind: string, p: { x: number; y: number }) => `${kind}${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+
+/** Every point and handle position of a glyph, to tell later which of them have moved. */
+export function pointKeys(doc: Doc): Set<string> {
+  const keys = new Set<string>();
+  for (const s of doc.strokes)
+    for (const c of s.contours)
+      for (const n of c.nodes) {
+        keys.add(pointKey("p", n));
+        if (n.in) keys.add(pointKey("h", n.in));
+        if (n.out) keys.add(pointKey("h", n.out));
+      }
+  return keys;
+}
+
+/**
+ * Put the points that moved since `before` on whole steps. A moved point goes to the nearest step and carries its handles
+ * by the same amount; a handle moved on its own goes to the nearest step. Points that did not move keep their digits.
+ * True when anything changed.
+ */
+export function roundMoved(doc: Doc, before: Set<string>, step = 1): boolean {
+  const whole = (v: number) => Math.round(v / step) * step + 0;
+  let changed = false;
+  for (const s of doc.strokes)
+    for (const c of s.contours)
+      for (const n of c.nodes) {
+        if (!before.has(pointKey("p", n))) {
+          const [dx, dy] = [whole(n.x) - n.x, whole(n.y) - n.y];
+          if (dx || dy) changed = true;
+          n.x += dx;
+          n.y += dy;
+          if (n.in) n.in = { x: n.in.x + dx, y: n.in.y + dy };
+          if (n.out) n.out = { x: n.out.x + dx, y: n.out.y + dy };
+          n.x = whole(n.x);
+          n.y = whole(n.y);
+          continue;
+        }
+        for (const h of ["in", "out"] as const) {
+          const at = n[h];
+          if (!at || before.has(pointKey("h", at)) || (at.x === whole(at.x) && at.y === whole(at.y))) continue;
+          n[h] = { x: whole(at.x), y: whole(at.y) };
+          changed = true;
+        }
+      }
+  return changed;
 }

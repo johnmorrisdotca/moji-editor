@@ -699,6 +699,10 @@ export type InkAlign = "left" | "centre" | "right";
  */
 export function inkShift(live: Box | null, other: Box | null, align: InkAlign): number {
   if (!live || !other) return 0;
-  const at = (b: Box) => (align === "left" ? b.x0 : align === "right" ? b.x1 : (b.x0 + b.x1) / 2);
-  return Math.round((at(live) - at(other)) * 100) / 100;
+  return Math.round((inkAt(live, align) - inkAt(other, align)) * 100) / 100;
+}
+
+/** The x of a glyph's ink that the rule lines up: its left edge, its centre or its right edge. */
+export function inkAt(box: Box, align: InkAlign): number {
+  return align === "left" ? box.x0 : align === "right" ? box.x1 : (box.x0 + box.x1) / 2;
 }

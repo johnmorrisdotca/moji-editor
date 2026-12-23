@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmedGlyphs, type EditFile } from "../src/model.ts";
+import { confirmedGlyphs, type EditFile, unconfirmedWeights } from "../src/model.ts";
 
 const [font, flag] = process.argv.slice(2);
 if (!font || !/^[a-z0-9-]+$/.test(font) || (flag && flag !== "--json")) {
@@ -14,7 +14,17 @@ const files = existsSync(dir)
       .filter((f) => f.endsWith(".json"))
       .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as EditFile)
   : [];
-const list = confirmedGlyphs(files);
+const listed = JSON.parse(readFileSync(join(import.meta.dirname, "..", "fonts.json"), "utf8")).fonts.find(
+  (f: { id: string }) => f.id === font,
+);
+const weights: string[] = listed ? Object.keys(listed.weights) : [...new Set(files.map((f) => f.weight))];
+const list = confirmedGlyphs(files).map((g) => ({
+  ...g,
+  otherWeights: unconfirmedWeights(
+    files.filter((f) => f.codepoint === g.codepoint),
+    weights,
+  ),
+}));
 
 if (flag === "--json") console.log(JSON.stringify(list, null, 2));
 else if (!list.length) console.log(`No confirmed glyphs for ${font} (${files.length} edit files in ${dir}).`);
@@ -34,4 +44,5 @@ else
     });
     for (const was of g.original.slice(g.strokes.length)) console.log(`  removed line  ${was.d}`);
     console.log(`  sides ${g.sides[0]} ${g.sides[1]}  advance ${g.advance ?? "from the shape"}`);
+    for (const o of g.otherWeights) console.log(`  ${o.weight}: not confirmed (draft: ${o.draft})`);
   }

@@ -44,7 +44,10 @@
       <section id="stage">
         <svg id="canvas" role="application" aria-label="Glyph canvas"></svg>
         <div id="glyph-title"></div>
-        <nav id="set" aria-label="Glyphs worked on together"></nav>
+        <div id="strip">
+          <nav id="set" aria-label="Glyphs worked on together"></nav>
+          <nav id="other" aria-label="Show the other weight"></nav>
+        </div>
         <output id="status"></output>
         <div id="readout"></div>
       </section>
@@ -84,8 +87,8 @@
               <button type="button" data-a="ghost-beside" id="ghost-beside">Beside</button>
             </div>
           </div>
-          <div class="row" title="Where a ghost drawn behind sits: its ink against the ink of the glyph being edited">
-            <span class="note">Behind, ink lined up</span>
+          <div class="row" title="Where a ghost drawn behind, or the other weight drawn over, sits: its ink against the ink of the glyph being edited">
+            <span class="note">Behind or over, ink at</span>
             <div class="group" id="ghost-align">
               <button type="button" data-a="ghost-align:left" aria-label="Ghost ink: left edges together" title="The ink's left edges together">Left</button>
               <button type="button" data-a="ghost-align:centre" aria-label="Ghost ink: centres together" title="The ink's centres together">Centre</button>
@@ -140,6 +143,10 @@
           <button type="submit">Cancel</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="ask">
+      <p id="ask-text"></p>
+      <div class="row" id="ask-buttons"></div>
     </dialog>
     <script type="module" src="/src/app.ts"></script>
   </body>

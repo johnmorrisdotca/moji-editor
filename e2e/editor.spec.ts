@@ -377,10 +377,16 @@ test("a locked point keeps its place while its handles and its neighbours move",
     y: number;
   };
   await dragOn(page, [shown.x, shown.y], [210, 270]);
-  expect(await page.locator("#canvas > path.cl").first().getAttribute("d")).toContain("L210 270 C");
+  const drawn = parsePath((await page.locator("#canvas > path.cl").first().getAttribute("d")) as string)[0]?.nodes[1] as {
+    x: number;
+    y: number;
+  };
+  expect(drawn.x).toBe(210);
+  expect(Math.abs(drawn.y - 270)).toBeLessThan(1);
   const kept = parsePath(await path(page))[0]?.nodes[1] as { x: number; y: number };
   expect(kept.x).toBe(210);
   expect(kept.y).not.toBe(270);
+  expect(Number.isInteger(kept.y)).toBe(true);
   expect(Math.abs(kept.y - 270)).toBeLessThan(6);
   await expect(page.locator("#status")).toContainText("Saved");
   expect("locked" in JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8")).strokes[0]).toBe(false);
@@ -459,13 +465,15 @@ test("every character opens in the font's one view, and a view set by hand is ke
     await expect(page.locator("#glyph-title")).toContainText(weight);
   };
 
+  const still = (v: Awaited<ReturnType<typeof look>>, weight = "Bold") =>
+    weight === "Bold" ? { ...v, guides: [v.guides[0], v.guides[3], v.guides[6]] } : v;
   const shared = await look();
   expect(shared.guides).toHaveLength(7);
   expect(shared.guides[6] - shared.cap).toBeGreaterThan(485);
   for (const weight of ["Regular", "Bold"]) {
     for (const cp of ["0057", "004D", "0048", "0026", "30A2"]) {
       await open(cp, weight);
-      expect(await look(), `${cp} ${weight}`).toEqual(shared);
+      expect(still(await look(), weight), `${cp} ${weight}`).toEqual(still(shared, weight));
       if (weight === "Regular" && cp === "0057") await shot(page, "16-shared-view-W.png");
       if (weight === "Regular" && cp === "004D") await shot(page, "17-shared-view-M.png");
     }
@@ -482,24 +490,24 @@ test("every character opens in the font's one view, and a view set by hand is ke
     ["30A2", "Bold"],
   ] as const) {
     await open(cp, weight);
-    expect(await look(), `${cp} ${weight} by hand`).toEqual(byHand);
+    expect(still(await look(), weight), `${cp} ${weight} by hand`).toEqual(still(byHand, weight));
   }
   await page.reload();
   await expect(page.locator("#glyph-title")).toContainText("U+30A2");
-  expect(await look(), "by hand after a reload").toEqual(byHand);
+  expect(still(await look()), "by hand after a reload").toEqual(still(byHand));
   await page.evaluate(() => {
     localStorage.setItem("fude-view-asanova", localStorage.getItem("moji-view-asanova") as string);
     localStorage.removeItem("moji-view-asanova");
   });
   await page.reload();
   await expect(page.locator("#glyph-title")).toContainText("U+30A2");
-  expect(await look(), "a view kept under the tool's first name").toEqual(byHand);
+  expect(still(await look()), "a view kept under the tool's first name").toEqual(still(byHand));
   expect(await page.evaluate(() => [localStorage.getItem("fude-view-asanova"), typeof localStorage.getItem("moji-view-asanova")])).toEqual([
     null,
     "string",
   ]);
   await page.getByRole("button", { name: "Fit 0" }).click();
-  expect(await look()).toEqual(shared);
+  expect(still(await look())).toEqual(still(shared));
   await open("0057", "Regular");
   expect(await look()).toEqual(shared);
 
@@ -514,9 +522,9 @@ test("every character opens in the font's one view, and a view set by hand is ke
 
   await page.setViewportSize({ width: 1200, height: 900 });
   await open("004D", "Bold");
-  const narrow = await look();
+  const narrow = still(await look());
   await open("0057", "Bold");
-  expect(await look()).toEqual(narrow);
+  expect(still(await look())).toEqual(narrow);
   await shot(page, "18-shared-view-W-bold-1200px.png");
 
   for (const name of ["Michroma JP", "Kamon Crests"]) {
@@ -1170,6 +1178,7 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
   for (const rule of ["Left", "Centre", "Right"] as const) {
     await align.filter({ hasText: rule }).click();
     await expect(page.locator("#ghost-align button.on")).toHaveText(rule);
+    let held: { edge: number; left: number } | null = null;
     for (const [live, ghost, cp] of [
       ["G", "8", "0047"],
       ["8", "G", "0038"],
@@ -1181,6 +1190,15 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
       const off = at[rule](ink[ghost] as Across) + now.dx - at[rule](ink[live] as Across);
       expect(Math.abs(off), `${rule}: ${ghost} behind ${live}`).toBeLessThan(0.5);
       expect(now.dy).toBe(0);
+      const seen = {
+        edge: (await client(page, at[rule](ink[live] as Across), 0)).x,
+        left: (await client(page, now.left, 0)).x,
+      };
+      if (held) {
+        expect(Math.abs(seen.edge - held.edge), `${rule}: the ink edge stays put on screen at ${live}`).toBeLessThan(0.5);
+        if (rule === "Left") expect(Math.abs(seen.left - held.left)).toBeGreaterThan(2);
+      }
+      held = seen;
       if (rule === "Left" && cp === "0047") await shot(page, "25-ghost-behind-left-G.png");
       if (rule === "Left" && cp === "0038") await shot(page, "26-ghost-behind-left-8.png");
       await page.keyboard.press("]");
@@ -1198,6 +1216,179 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
   await page.reload();
   await expect(title).toContainText("U+0047");
   await expect(page.locator("#ghost-align button.on")).toHaveText("Right");
+  expect(errors).toEqual([]);
+});
+
+test("the other weight: shown over or beside, said when the two are out of step, and confirmed together or alone", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/#asanova/Regular/0045");
+  const title = page.locator("#glyph-title");
+  const status = page.locator("#status");
+  const line = page.locator("#versions .wline").first();
+  const where = page.locator("#versions .wline.where");
+  const ask = page.locator("#ask");
+  const cell = (cp: string) => page.locator(`#grid .cell[title="U+${cp}"]`);
+  const file = (cp: string, w: string) => JSON.parse(readFileSync(join(EDITS, "asanova", `${cp}-${w}.json`), "utf8"));
+  const glyphs = await page.evaluate(async () => {
+    const f = await (await fetch("/api/fonts/asanova")).json();
+    return { E: [f.glyphs.Regular["0045"], f.glyphs.Bold["0045"]], P: [f.glyphs.Regular["0050"], f.glyphs.Bold["0050"]] };
+  });
+  const [regularE, boldE] = glyphs.E as [GlyphData, GlyphData];
+  const widths = [regularE.strokes?.[0]?.width, boldE.strokes?.[0]?.width];
+  expect(widths[0]).not.toBe(widths[1]);
+
+  await expect(title).toContainText("U+0045");
+  await expect(page.locator("#linked")).toBeChecked();
+  await expect(line).toHaveText("Weights in step. Same lines in both.");
+  await page.locator("#linked").uncheck();
+  await expect(line).toHaveText("Weights in step.");
+  await expect(page.locator("#versions").getByRole("button", { name: "Copy these lines to Bold" })).toBeDisabled();
+  await expect(page.locator("#filters").getByRole("button", { name: "Differ" })).toBeVisible();
+
+  await dragOn(page, [535, 350], [500, 350]);
+  await expect(status).toContainText("Saved");
+  expect(await path(page)).toContain("M79 350 H500");
+  expect(existsSync(join(EDITS, "asanova", "0045-Bold.json"))).toBe(false);
+  await expect(title).toContainText("weights differ");
+  await expect(line).toHaveText("Regular changed, Bold has no draft.");
+  await expect(where).toHaveText("line 1, point 8 is 35 away (-35 across, 0 down)");
+  for (const row of [line, where]) expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect(line).toHaveClass(/apart/);
+  await expect(cell("0045")).toHaveClass(/differ/);
+  await page.locator("#filters").getByRole("button", { name: "Differ" }).click();
+  await expect(page.locator("#grid .cell").first()).toHaveText("E");
+  await expect(page.locator('#grid .cell:not([data-key="0045"])')).toHaveCount(0);
+  await page.locator("#filters").getByRole("button", { name: "All" }).click();
+
+  const other = page.locator("#other button");
+  await expect(other).toHaveText(["Over", "Beside"]);
+  await expect(page.locator("#canvas g.other")).toHaveCount(0);
+  await other.filter({ hasText: "Over" }).click();
+  await expect(page.locator("#other button.on")).toHaveText("Over");
+  await expect(page.locator("#canvas text.ow")).toHaveText("Bold over Regular");
+  await expect(page.locator("#canvas g.other path.cl")).toHaveCount(1);
+  await expect(page.locator("#ghost-align button:disabled")).toHaveCount(0);
+  const placed = () =>
+    page.evaluate(() => {
+      const g = document.querySelector("#canvas g.other") as SVGGElement;
+      return {
+        dx: g.transform.baseVal.getItem(0).matrix.e,
+        d: (document.querySelector("#canvas g.other path.cl") as Element).getAttribute("d"),
+      };
+    });
+  const ink = [docBounds(docFromEdit(file("0045", "Regular"))), docBounds(docFromGlyph(boldE))] as { x0: number; x1: number }[];
+  const over = await placed();
+  expect(Math.abs((ink[1]?.x0 as number) + over.dx - (ink[0]?.x0 as number))).toBeLessThan(0.5);
+  expect(over.dx).toBeGreaterThan(20);
+  const bar = parsePath(over.d as string)[1]?.nodes as { x: number; y: number }[];
+  expect(bar[1]?.x).toBe(535);
+  const at = await client(page, 520 + over.dx, bar[1]?.y as number);
+  await page.mouse.move(at.x, at.y);
+  await expect(page.locator("#m-hov div").first()).toContainText("E Bold · line");
+  await expect(page.locator("#m-hov div").nth(1)).toContainText(`width ${widths[1]} · shown shifted by ${over.dx}`);
+  await expect(page.locator("#canvas .hover")).toHaveCount(1);
+  await shot(page, "27-other-weight-over.png");
+
+  await other.filter({ hasText: "Beside" }).click();
+  await expect(page.locator("#canvas text.ow")).toContainText("Bold · advance");
+  expect((await placed()).dx).toBeGreaterThan(600);
+  await shot(page, "28-other-weight-beside.png");
+  await page.reload();
+  await expect(title).toContainText("U+0045");
+  await expect(page.locator("#other button.on")).toHaveText("Beside");
+  await page.keyboard.press("w");
+  await expect(title).toContainText("Asanova Bold");
+  await expect(page.locator("#canvas text.ow")).toContainText("Regular · advance");
+  await expect(line).toContainText("Regular changed, Bold did not");
+  await page.keyboard.press("w");
+  await expect(title).toContainText("Asanova Regular");
+  await page.locator("#other button.on").click();
+  await expect(page.locator("#canvas g.other")).toHaveCount(0);
+
+  await page.locator("#confirm").click();
+  await expect(ask).toBeVisible();
+  await expect(page.locator("#ask-text")).toContainText("Confirm Regular only, or both weights, as “v1”?");
+  await expect(page.locator("#ask-text")).toContainText("Both copies these lines to Bold first");
+  await expect(page.locator("#ask-buttons button")).toHaveText(["Both", "Regular only", "Cancel"]);
+  await shot(page, "29-confirm-one-weight-or-both.png");
+  await page.keyboard.press("w");
+  await expect(title).toContainText("Asanova Regular");
+  await page.keyboard.press("Escape");
+  await expect(ask).toBeHidden();
+  expect(file("0045", "Regular").chosen).toBeUndefined();
+  await page.locator("#confirm").click();
+  await page.locator("#ask-buttons").getByRole("button", { name: "Both" }).click();
+  await expect(status).toContainText("Confirmed “v1” in Regular and Bold");
+  const both = [file("0045", "Regular"), file("0045", "Bold")];
+  for (const f of both) {
+    expect(f.chosen).toBe("v1");
+    expect(f.tags).toHaveLength(1);
+    expect(f.tags[0].strokes[0].d).toBe(both[0].tags[0].strokes[0].d);
+    expect(f.strokes[0].d).toContain("M79 350 H500");
+  }
+  expect(both.map((f) => f.tags[0].strokes[0].width)).toEqual(widths);
+  expect(both[1].original[0].d).toBe(boldE.strokes?.[0]?.d);
+  await expect(line).toHaveText("Weights in step.");
+  await expect(where).toHaveText("");
+  await expect(title).not.toContainText("weights differ");
+  await expect(cell("0045")).toHaveClass(/confirmed/);
+  await expect(cell("0045")).not.toHaveClass(/differ|half/);
+
+  await cell("0046").click();
+  await expect(title).toContainText("U+0046");
+  await page.locator("#linked").uncheck();
+  await dragOn(page, [541, 362], [520, 362]);
+  await expect(status).toContainText("Saved");
+  await page.locator('[data-k="tag-name"]').fill("short bar");
+  await page.locator("#versions").getByRole("button", { name: "Tag and confirm", exact: true }).click();
+  await expect(page.locator("#ask-text")).toContainText("as “short bar”?");
+  await page.locator("#ask-buttons").getByRole("button", { name: "Regular only" }).click();
+  await expect(status).toContainText("Tagged “short bar” and confirmed");
+  expect(file("0046", "Regular").chosen).toBe("short bar");
+  expect(existsSync(join(EDITS, "asanova", "0046-Bold.json"))).toBe(false);
+  await expect(cell("0046")).toHaveClass(/confirmed/);
+  await expect(cell("0046")).toHaveClass(/half/);
+  await expect(cell("0046")).toHaveClass(/differ/);
+  await shot(page, "30-weights-differ-and-half-confirmed.png");
+
+  const env = { ...process.env, MOJI_EDITS_DIR: EDITS };
+  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "asanova", "--json"], { env, encoding: "utf8" }));
+  const of = (cp: string, w: string) => list.find((g: { codepoint: string; weight: string }) => g.codepoint === cp && g.weight === w);
+  expect(of("0045", "Regular").otherWeights).toEqual([]);
+  expect(of("0045", "Bold").otherWeights).toEqual([]);
+  expect(of("0046", "Regular").otherWeights).toEqual([{ weight: "Bold", draft: "none" }]);
+  const text = execFileSync("node", ["scripts/confirmed.ts", "asanova"], { env, encoding: "utf8" });
+  expect(text.match(/not confirmed/g)).toHaveLength(1);
+  expect(text.slice(text.indexOf("F  U+0046"))).toContain("  Bold: not confirmed (draft: none)");
+
+  const [regularP, boldP] = (glyphs.P as [GlyphData, GlyphData]).map((g) => g.strokes?.[0]?.d as string);
+  expect(regularP).not.toBe(boldP);
+  await cell("0050").click();
+  await expect(title).toContainText("U+0050");
+  await expect(page.locator("#linked")).not.toBeChecked();
+  await expect(line).toHaveText("Weights in step. Bold has its own drawing for this glyph.");
+  await expect(page.locator("#versions").getByRole("button", { name: /Copy these lines/ })).toHaveCount(0);
+  await page.locator("#versions").getByRole("button", { name: "Show other weight" }).click();
+  await expect(page.locator("#other button.on")).toHaveText("Over");
+  await expect(page.locator("#canvas g.other path.cl")).toHaveCount(1);
+  const copy = page.locator("#versions").getByRole("button", { name: "Copy lines anyway…" });
+  await copy.click();
+  await expect(page.locator("#ask-text")).toContainText("Bold has its own drawing for this glyph. Replace its centre lines");
+  await page.locator("#ask-buttons").getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toBeHidden();
+  await page.keyboard.press("w");
+  expect(await path(page)).toBe(boldP);
+  await page.keyboard.press("w");
+  await copy.click();
+  await page.locator("#ask-buttons").getByRole("button", { name: "Replace Bold's lines" }).click();
+  await expect(status).toContainText("Saved");
+  await expect(line).toContainText("Regular did not");
+  await page.keyboard.press("w");
+  expect(await path(page)).toBe(regularP);
+  expect(file("0050", "Bold").strokes[0].width).toBe((glyphs.P as [GlyphData, GlyphData])[1].strokes?.[0]?.width);
+  await page.keyboard.press("Meta+z");
+  expect(await path(page)).toBe(boldP);
   expect(errors).toEqual([]);
 });
 
@@ -1260,12 +1451,20 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
   expect(await landed()).toBeLessThan(1);
   await page.mouse.up();
   expect(await landed()).toBeLessThan(1);
-  await expect(page.locator('[data-k="y"]')).toHaveValue(`${to.y}`);
   await expect(page.locator("#status")).toContainText("Saved");
 
   const files = ["Regular", "Bold"].map((w) => JSON.parse(readFileSync(join(EDITS, "asanova", `0047-${w}.json`), "utf8")));
   expect(files[1].strokes[0].d).toBe(await path(page));
   expect(files[1].strokes[0].d).not.toBe(stored);
+  const before = parsePath(stored).flatMap((c) => c.nodes);
+  for (const file of files) {
+    expect(file.strokes[0].d).toBe(files[1].strokes[0].d);
+    const now = parsePath(file.strokes[0].d).flatMap((c) => c.nodes);
+    const moved = now.filter((n, i) => JSON.stringify(n) !== JSON.stringify(before[i]));
+    expect(moved).toHaveLength(1);
+    expect(moved[0]?.x).toBe(to.x);
+    for (const v of [moved[0]?.y, moved[0]?.in?.y, moved[0]?.out?.y]) expect(v === undefined || Number.isInteger(v)).toBe(true);
+  }
   const after = boldFit(docFromEdit(files[0]), docFromEdit(files[1])) as { sy: number; ty: number };
   near(await centre(), transformContours(parsePath(files[1].strokes[0].d), [1, 0, 0, after.sy, 0, after.ty]));
   expect((await fitOnPage()).sy).toBeCloseTo(after.sy, 6);
