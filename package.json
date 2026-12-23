@@ -1,0 +1,32 @@
+{
+  "name": "fude-glyphs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small glyph editor for fonts drawn from code: drag the centre lines and curves of one character at a time and save the result as a file.",
+  "author": "John Morris",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "start": "node server/server.ts 9127",
+    "export": "node server/export.ts",
+    "lint": "biome check",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "FUDE_TEST_PORT=9128 playwright test"
+  },
+  "dependencies": {
+    "opentype.js": "2.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "@types/opentype.js": "1.3.10",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
