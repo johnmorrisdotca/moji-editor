@@ -1129,6 +1129,78 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   expect(errors).toEqual([]);
 });
 
+test("a ghost drawn behind sits by a stated rule, the same whichever glyph of the set is being edited", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/#asanova/Regular/0047");
+  const title = page.locator("#glyph-title");
+  await expect(title).toContainText("U+0047");
+  await page.locator("#ghosts").fill("8");
+  await page.keyboard.press("Escape");
+  const align = page.locator("#ghost-align button");
+  await expect(align).toHaveText(["Left", "Centre", "Right"]);
+  await expect(page.locator("#ghost-align button:disabled")).toHaveCount(3);
+  const glyphs = await page.evaluate(async () => {
+    const f = await (await fetch("/api/fonts/asanova")).json();
+    return { G: f.glyphs.Regular["0047"], 8: f.glyphs.Regular["0038"] };
+  });
+  type Across = { x0: number; x1: number };
+  const ink: Record<string, Across> = {
+    G: docBounds(docFromGlyph(glyphs.G as GlyphData)) as Across,
+    8: docBounds(docFromGlyph(glyphs[8] as GlyphData)) as Across,
+  };
+  const at = { Left: (b: Across) => b.x0, Centre: (b: Across) => (b.x0 + b.x1) / 2, Right: (b: Across) => b.x1 };
+  const placed = () =>
+    page.evaluate(() => {
+      const g = document.querySelector("#canvas g.ghost") as SVGGElement;
+      const m = g.transform.baseVal.getItem(0).matrix;
+      const metric = [...document.querySelectorAll("#canvas line.metric")].map((l) => Number(l.getAttribute("x1")));
+      return { dx: m.e, dy: m.f, left: metric[0] as number, right: metric[1] as number };
+    });
+  const [g, e] = [ink.G as Across, ink[8] as Across];
+  expect(Math.abs(g.x0 - e.x0)).toBeGreaterThan(1);
+  expect(Math.abs(g.x1 - e.x1)).toBeGreaterThan(1);
+
+  const beside = await placed();
+  expect(beside.dx).toBeCloseTo(beside.right + (glyphs[8] as GlyphData).sides[0] - e.x0, 1);
+
+  await page.getByRole("button", { name: "Behind" }).click();
+  await expect(page.locator("#ghost-align button.on")).toHaveText("Left");
+  await expect(page.locator("#ghost-align button:disabled")).toHaveCount(0);
+  for (const rule of ["Left", "Centre", "Right"] as const) {
+    await align.filter({ hasText: rule }).click();
+    await expect(page.locator("#ghost-align button.on")).toHaveText(rule);
+    for (const [live, ghost, cp] of [
+      ["G", "8", "0047"],
+      ["8", "G", "0038"],
+      ["G", "8", "0047"],
+    ] as const) {
+      await expect(title).toContainText(`U+${cp}`);
+      await expect(page.locator("#canvas g.ghost")).toHaveCount(1);
+      const now = await placed();
+      const off = at[rule](ink[ghost] as Across) + now.dx - at[rule](ink[live] as Across);
+      expect(Math.abs(off), `${rule}: ${ghost} behind ${live}`).toBeLessThan(0.5);
+      expect(now.dy).toBe(0);
+      if (rule === "Left" && cp === "0047") await shot(page, "25-ghost-behind-left-G.png");
+      if (rule === "Left" && cp === "0038") await shot(page, "26-ghost-behind-left-8.png");
+      await page.keyboard.press("]");
+    }
+    await page.keyboard.press("[");
+    await expect(title).toContainText("U+0047");
+  }
+
+  const shift = (await placed()).dx;
+  const eight = parsePath((glyphs[8] as GlyphData).strokes?.[0]?.d as string)[0]?.nodes[0] as { x: number; y: number };
+  const over = await client(page, eight.x + shift, eight.y);
+  await page.mouse.move(over.x, over.y);
+  await expect(page.locator("#m-hov")).toContainText(`8 · point · ${eight.x}, ${eight.y} · shown shifted by ${shift}`);
+
+  await page.reload();
+  await expect(title).toContainText("U+0047");
+  await expect(page.locator("#ghost-align button.on")).toHaveText("Right");
+  expect(errors).toEqual([]);
+});
+
 test("a Bold glyph is drawn as the build makes it: on Regular's heights, with points where the pointer puts them", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

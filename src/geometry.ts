@@ -690,3 +690,15 @@ export function reverseContour(c: Contour): void {
     n.out = t;
   }
 }
+
+export type InkAlign = "left" | "centre" | "right";
+
+/**
+ * How far across to draw a second glyph so that its ink meets the first one's by the stated rule: left edges together,
+ * centres together or right edges together. Ink is the extent of the built strokes, not the centre lines or the advance.
+ */
+export function inkShift(live: Box | null, other: Box | null, align: InkAlign): number {
+  if (!live || !other) return 0;
+  const at = (b: Box) => (align === "left" ? b.x0 : align === "right" ? b.x1 : (b.x0 + b.x1) / 2);
+  return Math.round((at(live) - at(other)) * 100) / 100;
+}

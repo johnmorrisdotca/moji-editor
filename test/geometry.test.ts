@@ -11,6 +11,7 @@ import {
   endStaysByDefault,
   evenHandles,
   gap,
+  inkShift,
   insertNode,
   invertMatrix,
   lineAngle,
@@ -662,5 +663,33 @@ describe("two points and two lines", () => {
     expect(endStaysByDefault(alone, 0, [700])).toBe(true);
     const [closed] = parsePath("M0 0 L100 0 L50 80 Z") as [Contour];
     expect(endStaysByDefault(closed, 1, [])).toBe(false);
+  });
+});
+
+describe("a glyph drawn behind another", () => {
+  const wide = { x0: -3, y0: 0, x1: 623, y1: 700 };
+  const narrow = { x0: 41, y0: -5, x1: 545, y1: 705 };
+
+  it("is moved across so that the two inks meet by the stated rule, whichever of them is the one being edited", () => {
+    for (const [live, other] of [
+      [wide, narrow],
+      [narrow, wide],
+    ] as const) {
+      const left = inkShift(live, other, "left");
+      const centre = inkShift(live, other, "centre");
+      const right = inkShift(live, other, "right");
+      expect(other.x0 + left).toBe(live.x0);
+      expect((other.x0 + other.x1) / 2 + centre).toBe((live.x0 + live.x1) / 2);
+      expect(other.x1 + right).toBe(live.x1);
+    }
+    expect(inkShift(wide, narrow, "left")).toBe(-inkShift(narrow, wide, "left"));
+    expect(inkShift(wide, narrow, "left")).toBe(-44);
+    expect(inkShift(wide, narrow, "centre")).toBe(17);
+    expect(inkShift(wide, narrow, "right")).toBe(78);
+  });
+
+  it("stays where it is drawn when either glyph has no ink", () => {
+    expect(inkShift(null, narrow, "left")).toBe(0);
+    expect(inkShift(wide, null, "right")).toBe(0);
   });
 });

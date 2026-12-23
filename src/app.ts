@@ -69,6 +69,8 @@ let ghostText = "";
 let home = "";
 const histories = new Map<string, { undo: string[]; redo: string[] }>();
 let ghostMode: "behind" | "beside" = "beside";
+let ghostAlign: G.InkAlign = "left";
+let inkAtDown: G.Box | null = null;
 let ghostPlaced: { char: string; key: string; dx: number; doc: M.Doc }[] = [];
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
 let handView = false;
@@ -319,14 +321,16 @@ function stepSet(by: 1 | -1) {
   if (next && next.key !== key) openGlyph(next.key, true);
 }
 
-function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = ""): string[] {
+const shiftedNote = (dx: number) => (ghostMode !== "behind" || Math.abs(dx) < 0.005 ? "" : ` · shown shifted by ${fmt(dx, 2)}`);
+
+function segmentLines(char: string, width: number, a: G.Node, b: G.Node, extra = "", dx = 0): string[] {
   const line = G.isLine(a, b);
   const bends = line
     ? ""
     : ` · leaves ${fmt(G.lineAngle({ x: 0, y: 0 }, G.tangentOnSegment(a, b, 0)), 1)}° arrives ${fmt(G.lineAngle({ x: 0, y: 0 }, G.tangentOnSegment(a, b, 1)), 1)}°`;
   return [
     `${char} · ${line ? "line" : "curve"} · ${fmt(G.lineAngle(a, b), 2)}°${line ? "" : " end to end"}${extra}`,
-    `length ${fmt(G.dist(a, b), 2)}${width ? ` · width ${width}` : ""}`,
+    `length ${fmt(G.dist(a, b), 2)}${width ? ` · width ${width}` : ""}${shiftedNote(dx)}`,
     `${fmt(a.x)}, ${fmt(a.y)} to ${fmt(b.x)}, ${fmt(b.y)}${bends}`,
   ];
 }
@@ -385,7 +389,7 @@ function renderMeasure(hover: Hover | null) {
     const one = sel.nodes.length === 1 && !sel.handle ? contourAt(sel.nodes[0] as Ref)?.nodes[(sel.nodes[0] as Ref).n] : null;
     const g = one && one !== hover.a ? G.gap(one, { x: hover.a.x + hover.dx, y: hover.a.y }) : null;
     return put("m-hov", [
-      `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}`,
+      `${hover.char} · point · ${fmt(hover.a.x)}, ${fmt(hover.a.y)}${shiftedNote(hover.dx)}`,
       g ? `${fmt(g.distance, 2)} from selected · angle ${fmt(g.angle, 2)}°` : "",
       g ? `across ${fmt(Math.abs(g.across), 2)} · up/down ${fmt(Math.abs(g.down), 2)}` : "",
     ]);
@@ -394,7 +398,14 @@ function renderMeasure(hover: Hover | null) {
   const turn = both ? G.angleBetween(G.lineAngle(...(chosen as [G.Node, G.Node])), G.lineAngle(hover.a, hover.b)) : 0;
   put(
     "m-hov",
-    segmentLines(hover.char, hover.width, hover.a, hover.b, both ? ` · ${turn > 0 ? "+" : ""}${fmt(turn, 2)}° from selected` : ""),
+    segmentLines(
+      hover.char,
+      hover.width,
+      hover.a,
+      hover.b,
+      both ? ` · ${turn > 0 ? "+" : ""}${fmt(turn, 2)}° from selected` : "",
+      hover.dx,
+    ),
   );
 }
 
@@ -433,11 +444,12 @@ function renderCanvas() {
 
   ghostPlaced = [];
   let cursor = right;
+  const ink = drag && inkAtDown ? inkAtDown : metrics.box;
   for (const { key: k, char: ch } of workingSet()) {
     const gd = k !== key ? effectiveDoc(weight, k) : null;
     if (!gd) continue;
     const gm = M.docMetrics(gd);
-    const dx = ghostMode === "behind" ? 0 : cursor + gm.shift;
+    const dx = ghostMode === "behind" ? G.inkShift(ink, gm.box, ghostAlign) : cursor + gm.shift;
     if (ghostMode === "beside") cursor += gm.advance;
     const fit = rawView ? null : fitFor(weight, k);
     const seen = fit ? M.fitDoc(gd, fit.sy, fit.ty) : gd;
@@ -757,6 +769,10 @@ function renderChrome() {
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
+  for (const b of $("ghost-align").querySelectorAll("button")) {
+    b.classList.toggle("on", b.dataset.a === `ghost-align:${ghostAlign}`);
+    b.disabled = ghostMode !== "behind";
+  }
   $<HTMLButtonElement>("undo").disabled = !undoStack.length;
   $<HTMLButtonElement>("redo").disabled = !redoStack.length;
   $<HTMLInputElement>("linked").checked = linked;
@@ -1209,6 +1225,8 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   for (const b of $("fonts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.font === id);
   $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
   ghostText = font.ghosts;
+  const align = localStorage.getItem(`moji-ghost-align-${id}`);
+  ghostAlign = align === "centre" || align === "right" ? align : "left";
   histories.clear();
   undoStack = [];
   redoStack = [];
@@ -1413,6 +1431,7 @@ function readout(p: G.Pt, extra = "") {
 
 svg.addEventListener("pointerdown", (e) => {
   if (e.button === 2 || !docs[weight]) return;
+  inkAtDown = M.docBounds(doc());
   (document.activeElement as HTMLElement | null)?.blur();
   svg.setPointerCapture(e.pointerId);
   const p = toDesign(e);
@@ -1840,6 +1859,12 @@ function action(a: string) {
   if (a === "ghost-behind" || a === "ghost-beside") {
     ghostMode = a === "ghost-behind" ? "behind" : "beside";
     if (!handView) fitView();
+    renderCanvas();
+    return renderChrome();
+  }
+  if (name === "ghost-align") {
+    ghostAlign = index as G.InkAlign;
+    localStorage.setItem(`moji-ghost-align-${font.id}`, ghostAlign);
     renderCanvas();
     return renderChrome();
   }
