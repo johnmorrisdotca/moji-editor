@@ -1,5 +1,6 @@
 import * as G from "./geometry.ts";
 import * as M from "./model.ts";
+import { type Drawing, type SheetInput, sheetSvg } from "./sheet.ts";
 
 type FontSummary = {
   id: string;
@@ -302,7 +303,7 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Write something of the open font. Each answer says where the font's work is kept now, so a move shows at once. */
-async function send(method: "PUT" | "DELETE", url: string, body?: string): Promise<{ saved?: string }> {
+async function send(method: "PUT" | "DELETE" | "POST", url: string, body?: string): Promise<{ saved?: string }> {
   const id = font.id;
   const got = await getJson<{ saved?: string; store?: Store }>(url, {
     method,
@@ -3577,3 +3578,131 @@ async function init() {
 init().catch((e: Error) => {
   setStatus(e.message);
 });
+
+/** The most drafts one sheet shows, so the picture stays one a browser can draw and the server will take. */
+const SHEET_DRAFTS = 60;
+
+/** One glyph for the sheet: the drawing in the script's own heights, through the build's Bold fit. */
+function sheetDrawing(d: M.Doc, fit: Fit | null, label: string): Drawing {
+  const m = M.docMetrics(d);
+  const inner = fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(d)}</g>` : strokesMarkup(d);
+  return { markup: `<g transform="translate(${m.shift} 0)">${inner}</g>`, advance: m.advance, label };
+}
+
+/** The font's own drawing of a glyph as the build shows it, or null. */
+function sheetBefore(w: string, k: string, label: string): Drawing | null {
+  const d = k === key ? (originals[w] ?? null) : originalDoc(w, k);
+  if (!d) return null;
+  const regular = isBold(w) && font.mode === "skeleton" ? (k === key ? originals.Regular : originalDoc("Regular", k)) : null;
+  return sheetDrawing(d, regular ? M.boldFit(regular, d, font.bold) : null, label);
+}
+
+const drawn = (d: M.Doc) =>
+  JSON.stringify([d.strokes.map((s) => [G.serialisePath(s.contours), s.width, s.trim]), d.sides, M.docMetrics(d).advance]);
+
+async function sheetInput(chosen: string, line: string): Promise<SheetInput> {
+  const keys = (text: string) => [...text].map((c) => keyOfCp.get(c.codePointAt(0) as number));
+  const characters = [...new Set(keys(chosen).filter((k): k is string => Boolean(k)))];
+  const edited = [...new Set(Object.values(edits).map((e) => e.codepoint))];
+  if (dirty && !edited.includes(key)) edited.push(key);
+  const needed = [...new Set([...characters, ...edited, ...keys(line).filter((k): k is string => Boolean(k))])];
+  for (const w of font.weights) await ensureOutlines(w, needed);
+  const nameOf = (k: string) => String.fromCodePoint(Number.parseInt(k, 16));
+  const now = (w: string, k: string, label: string) => {
+    const d = effectiveDoc(w, k);
+    return d ? sheetDrawing(d, fitFor(w, k), label) : null;
+  };
+  const drafts: Drawing[][] = [];
+  const order = font.chars.map((c) => c[1]);
+  for (const k of edited.sort((a, b) => order.indexOf(a) - order.indexOf(b)))
+    for (const w of font.weights) {
+      const is = effectiveDoc(w, k);
+      const was = k === key ? originals[w] : originalDoc(w, k);
+      if (!is || !was || drawn(is) === drawn(was)) continue;
+      const before = sheetBefore(w, k, `${nameOf(k)} ${w} before`);
+      const after = now(w, k, "after");
+      if (before && after) drafts.push([before, after]);
+    }
+  return {
+    name: font.name,
+    upm: font.upm,
+    baseline: font.baseline,
+    characters: characters.map((k) => font.weights.flatMap((w) => now(w, k, `${nameOf(k)} ${w}`) ?? [])),
+    drafts: drafts.slice(0, SHEET_DRAFTS),
+    more: Math.max(0, drafts.length - SHEET_DRAFTS),
+    words: font.weights.map((weight) => ({
+      weight,
+      glyphs: line.trim() ? keys(line).map((k) => (k ? now(weight, k, "") : null)) : [],
+    })),
+  };
+}
+
+let sheetTurn = 0;
+let sheetTimer = 0;
+/** The picture in the dialog, which is the very file that is saved or downloaded. */
+let sheetPng = "";
+
+async function drawSheet() {
+  const turn = ++sheetTurn;
+  sheetPng = "";
+  for (const id of ["sheet-save", "sheet-download"]) $<HTMLButtonElement>(id).disabled = true;
+  try {
+    const input = await sheetInput($<HTMLInputElement>("sheet-chars").value, $<HTMLInputElement>("sheet-words").value);
+    const { svg: markup, width, height } = sheetSvg(input);
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")?.drawImage(img, 0, 0);
+    if (turn !== sheetTurn) return;
+    sheetPng = canvas.toDataURL("image/png");
+    $<HTMLImageElement>("sheet-image").src = sheetPng;
+    for (const id of ["sheet-save", "sheet-download"]) $<HTMLButtonElement>(id).disabled = false;
+  } catch (e) {
+    if (turn === sheetTurn) $("sheet-said").textContent = `Could not draw the sheet: ${(e as Error).message}`;
+  }
+}
+
+$("sheet-open").addEventListener("click", () => {
+  if (!docs[weight]) return;
+  endPen();
+  const current = String.fromCodePoint(Number.parseInt(key, 16));
+  $<HTMLInputElement>("sheet-chars").value = [...new Set([current, ...ghostText.replace(/\s/g, "")])].join("");
+  $<HTMLInputElement>("sheet-words").value = $<HTMLInputElement>("preview-text").value;
+  $<HTMLInputElement>("sheet-name").value ||= "sheet";
+  $("sheet-said").textContent = "";
+  $("sheet-save").textContent = font.store.kind === "overlay" ? "Save to the editor's copy" : "Save to the font's repository";
+  $<HTMLImageElement>("sheet-image").removeAttribute("src");
+  $<HTMLDialogElement>("sheet").showModal();
+  drawSheet();
+});
+for (const id of ["sheet-chars", "sheet-words"])
+  $(id).addEventListener("input", () => {
+    clearTimeout(sheetTimer);
+    sheetPng = "";
+    for (const b of ["sheet-save", "sheet-download"]) $<HTMLButtonElement>(b).disabled = true;
+    sheetTimer = window.setTimeout(drawSheet, 300);
+  });
+$("sheet-save").addEventListener("click", async () => {
+  const body = JSON.stringify({ name: $<HTMLInputElement>("sheet-name").value, png: sheetPng.split(",")[1] });
+  if (body.length > 3_900_000) {
+    $("sheet-said").textContent = "This sheet is too large to save here. Use Download, or choose fewer characters.";
+    return;
+  }
+  try {
+    const got = await send("POST", `/api/sheets/${font.id}`, body);
+    $("sheet-said").textContent = `Saved ${got.saved}`;
+  } catch (e) {
+    $("sheet-said").textContent = `Could not save the sheet: ${(e as Error).message}`;
+  }
+});
+$("sheet-download").addEventListener("click", () => {
+  const link = document.createElement("a");
+  const day = new Date().toLocaleDateString("en-CA");
+  link.download = `${day}-${$<HTMLInputElement>("sheet-name").value.trim() || "sheet"}.png`;
+  link.href = sheetPng;
+  link.click();
+});
+$("sheet-close").addEventListener("click", () => $<HTMLDialogElement>("sheet").close());

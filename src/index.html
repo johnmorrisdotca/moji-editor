@@ -32,6 +32,7 @@
         <button type="button" id="zoom-fit" title="Back to the font's own view: the same size and guide heights for every character">Fit <kbd>0</kbd></button>
         <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
       </fieldset>
+      <button type="button" id="sheet-open" title="Make a picture that compares the font's characters, drafts and words">Sheet</button>
       <button type="button" id="confirm">Confirm</button>
       <button type="button" id="revert" title="Delete this glyph's saved edit, with its versions, and go back to the font's own drawing">Revert glyph</button>
     </header>
@@ -252,6 +253,22 @@
       <p id="add-said" role="status"></p>
       <div class="row">
         <button type="button" id="add-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <h2 id="sheet-title">Sheet</h2>
+      <div class="sheet-fields">
+        <label>Characters <input id="sheet-chars" type="text" maxlength="60" autocomplete="off" /></label>
+        <label>Words <input id="sheet-words" type="text" maxlength="120" autocomplete="off" /></label>
+        <label>Name <input id="sheet-name" type="text" maxlength="60" autocomplete="off" /></label>
+      </div>
+      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable by keyboard -->
+      <section id="sheet-view" aria-label="Preview of the sheet" tabindex="0"><img id="sheet-image" alt="The comparison sheet as it will be saved" /></section>
+      <p id="sheet-said" role="status"></p>
+      <div class="sheet-buttons">
+        <button type="button" id="sheet-save">Save to the font's repository</button>
+        <button type="button" id="sheet-download">Download</button>
+        <button type="button" id="sheet-close">Close</button>
       </div>
     </dialog>
     <dialog id="ask">

@@ -1098,3 +1098,37 @@ dialog {
 #canvas .vb text {
   fill: #9a3412;
 }
+
+#sheet {
+  width: min(960px, calc(100vw - 24px));
+}
+.sheet-fields,
+.sheet-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#sheet .sheet-fields label {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+}
+#sheet-view {
+  height: min(52vh, 560px);
+  margin: 8px 0;
+  overflow: auto;
+  border: 1px solid #c9d1d8;
+}
+#sheet-image {
+  display: block;
+  width: 100%;
+}
+#sheet-image:not([src]) {
+  visibility: hidden;
+}
+#sheet-said {
+  min-height: 3em;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}

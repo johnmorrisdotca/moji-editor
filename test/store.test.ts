@@ -23,6 +23,7 @@ import {
   writeGlyph,
   writeGuides,
   writeSettings,
+  writeSheet,
 } from "../server/store.ts";
 
 import { fontBytes } from "./made-up-font.ts";
@@ -698,5 +699,36 @@ describe("locked references in a font's view", () => {
       expect(font.view?.locks).toBeUndefined();
       expect(problems.join()).toContain("view");
     }
+  });
+});
+
+describe("comparison sheets", () => {
+  const png = Buffer.from("89504e470d0a1a0a00", "hex").toString("base64");
+  const day = new Date(2026, 0, 5);
+
+  it("are kept by date and name in the font's folder, never over one that is there", () => {
+    const first = writeSheet(font(), places, { name: "drafts 見本", png }, day);
+    expect(first).toBe(join(root, "moji-editor", "sheets", "2026-01-05-drafts 見本.png"));
+    writeFileSync(first, "kept");
+    expect(writeSheet(font(), places, { name: "drafts 見本", png }, day)).toMatch(/2026-01-05-drafts 見本-2\.png$/);
+    expect(readFileSync(first, "utf8")).toBe("kept");
+  });
+
+  it("go to the editor's own copy for a read-only font", () => {
+    const file = writeSheet(font({ readOnly: true }), places, { name: "a", png }, day);
+    expect(file).toBe(join(places.data, "overlay", "sample", "sheets", "2026-01-05-a.png"));
+    expect(existsSync(join(root, "moji-editor"))).toBe(false);
+  });
+
+  it("refuse a name that is a path, a file that is not a PNG, and a sheets folder that is a link", () => {
+    for (const name of ["../x", "a/b", ".hidden", "", "a".repeat(61)])
+      expect(() => writeSheet(font(), places, { name, png }), name).toThrow("name");
+    expect(() => writeSheet(font(), places, { name: "a", png: Buffer.from("<svg/>").toString("base64") })).toThrow("PNG");
+    expect(existsSync(join(root, "moji-editor"))).toBe(false);
+    mkdirSync(join(root, "moji-editor"));
+    mkdirSync(join(tmp, "elsewhere"));
+    symlinkSync(join(tmp, "elsewhere"), join(root, "moji-editor", "sheets"));
+    expect(() => writeSheet(font(), places, { name: "a", png })).toThrow("link");
+    expect(tree(join(tmp, "elsewhere"))).toEqual([]);
   });
 });

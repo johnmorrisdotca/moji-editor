@@ -21,6 +21,7 @@ import {
   writeGlyph,
   writeGuides,
   writeSettings,
+  writeSheet,
 } from "./store.ts";
 
 const port = Number(process.argv[2]);
@@ -128,6 +129,8 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
     writeSettings(f, places, JSON.parse(await readBody(req)));
     return json(res, { store: store() });
   }
+  if (parts[0] === "sheets" && parts.length === 2 && req.method === "POST")
+    return json(res, { saved: tilde(writeSheet(f, places, JSON.parse(await readBody(req)))), store: store() });
   return json(res, { error: "not found" }, 404);
 }
 

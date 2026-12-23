@@ -2217,6 +2217,7 @@ test("only the editor's own page can change anything, and no name from the page 
       ["POST", "/api/list/add"],
       ["POST", "/api/list/clone"],
       ["DELETE", "/api/list/sample-lines"],
+      ["POST", "/api/sheets/sample-lines"],
     ] as const)
       expect(await send(method, url, headers), `${method} ${url} ${JSON.stringify(headers)}`).toBe(403);
   }
@@ -3058,5 +3059,61 @@ test("lock a ghost as a reference: it cannot be opened or selected, is dragged a
   await expect.poll(() => locksKept()).toBeUndefined();
   await page.locator("#set button", { hasText: "8" }).click();
   await expect(page.locator("#glyph-title")).toContainText("U+0038");
+  expect(errors).toEqual([]);
+});
+
+test("make a comparison sheet, save it in the font's folder without writing over one, and download it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const sheets = join(KEPT, "..", "sheets");
+  await openAmpersand(page);
+  await dragOn(page, [707, 653], [760, 690]);
+  await expect(page.locator("#status")).toContainText("Saved");
+  const canvas = await page.locator("#canvas").boundingBox();
+  await page.getByRole("button", { name: "Sheet", exact: true }).click();
+  const save = page.locator("#sheet-save");
+  await expect(save).toBeEnabled();
+  const size = () => page.locator("#sheet-image").evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight]);
+  await expect.poll(async () => (await size())[0]).toBe(1600);
+  const short = (await size())[1] as number;
+  await page.locator("#sheet-chars").fill("&8ABCDEFGHIJ");
+  await expect(save).toBeEnabled();
+  await expect.poll(async () => (await size())[1]).toBeGreaterThan(short);
+  await page.locator("#sheet-name").fill("first look");
+  expect(existsSync(sheets)).toBe(false);
+
+  await save.click();
+  await expect(page.locator("#sheet-said")).toContainText("-first look.png");
+  const [name] = readdirSync(sheets);
+  expect(name).toMatch(/^\d{4}-\d{2}-\d{2}-first look\.png$/);
+  const first = readFileSync(join(sheets, name as string));
+  expect(first.subarray(1, 4).toString()).toBe("PNG");
+  await save.click();
+  await expect(page.locator("#sheet-said")).toContainText("-first look-2.png");
+  expect(readFileSync(join(sheets, name as string))).toEqual(first);
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#sheet-download").click()]);
+  expect(download.suggestedFilename()).toBe(name);
+  expect(readFileSync(await download.path())).toEqual(first);
+
+  await page.locator("#sheet-name").fill("../up");
+  await save.click();
+  await expect(page.locator("#sheet-said")).toContainText("Could not save the sheet");
+  expect(readdirSync(sheets)).toHaveLength(2);
+  await page.locator("#sheet-name").fill("first look");
+  await shot(page, "45-sheet.png");
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+    expect(await page.locator("#sheet").evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.locator("#sheet-close").click();
+  await expect(page.locator("#sheet")).toBeHidden();
+  expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
+  rmSync(sheets, { recursive: true, force: true });
   expect(errors).toEqual([]);
 });

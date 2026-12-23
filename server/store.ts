@@ -1,6 +1,7 @@
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -643,6 +644,32 @@ export function writeGuides(font: Font, places: Places, body: unknown): OwnGuide
   describeFolder(font, store);
   writeFileSync(join(store.dir, "guides.json"), `${pretty({ format: "moji-editor/guides/1", guides })}\n`);
   return guides;
+}
+
+/**
+ * Keep a comparison sheet, a PNG the page drew, in the font's sheets/ folder, or in the editor's own copy for a
+ * read-only font. A sheet already there is never written over: the new one takes the next number.
+ */
+export function writeSheet(font: Font, places: Places, body: unknown, today = new Date()): string {
+  const name = isRecord(body) && typeof body.name === "string" ? body.name.trim() : "";
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u.test(name)) throw new Error("a sheet's name is letters, numbers, spaces, - and _");
+  const png = isRecord(body) && typeof body.png === "string" ? Buffer.from(body.png, "base64") : Buffer.alloc(0);
+  if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw new Error("not a PNG picture");
+  const store = storeOf(font, places);
+  const dir = join(store.dir, "sheets");
+  if (existsSync(dir) && lstatSync(dir).isSymbolicLink()) throw new Error("sheets is a link to another place");
+  mkdirSync(dir, { recursive: true });
+  describeFolder(font, store);
+  const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((v) => String(v).padStart(2, "0")).join("-");
+  for (let i = 1; ; i++) {
+    const file = join(dir, `${day}-${name}${i > 1 ? `-${i}` : ""}.png`);
+    try {
+      writeFileSync(file, png, { flag: "wx" });
+      return file;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || i >= 1000) throw e;
+    }
+  }
 }
 
 /** The font.json a font's folder gets: paths relative to the repository, keys in one fixed order. */
