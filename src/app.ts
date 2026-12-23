@@ -12,12 +12,16 @@ type FontSummary = {
   kept: string;
   readOnly: boolean;
   git: string;
+  /** A font that cannot be taken out of the list. */
+  fixed?: boolean;
 };
 type FontsNow = {
   list: string;
   found: boolean;
   lookIn: string;
   clones: { where: string; megabytes: number; seconds: number };
+  /** The ways of adding a font this editor offers, when not the ones of the installed editor. */
+  ways?: string[];
   fonts: FontSummary[];
 };
 type FoundFont = { path: string; name: string; weights: string[]; hasFolder: boolean; listed: string | null };
@@ -55,9 +59,11 @@ type FontDetail = {
   script: { name: string; allowed: boolean } | null;
   lines: string;
   refresh?: string;
+  /** Where each weight's file is, when not behind /api/. */
+  files?: Record<string, string>;
 };
 /** Where the open font's work is kept: its own folder, this editor's folder of before, or this editor's copy of a read-only font. */
-type Store = { kind: "folder" | "legacy" | "overlay"; where: string; made: boolean };
+type Store = { kind: "folder" | "legacy" | "overlay" | "browser"; where: string; made: boolean };
 type Ref = { s: number; c: number; n: number };
 type SegRef = { s: number; c: number; i: number };
 type HandleRef = Ref & { which: "in" | "out" };
@@ -266,7 +272,7 @@ function weightsDiffer(k: string): boolean {
   return found;
 }
 
-function ask(text: string, choices: string[]): Promise<string> {
+export function ask(text: string, choices: string[]): Promise<string> {
   const box = $<HTMLDialogElement>("ask");
   $("ask-text").textContent = text;
   $("ask-buttons").innerHTML = choices.map((c) => `<button type="button" data-choice="${esc(c)}">${esc(c)}</button>`).join("");
@@ -329,11 +335,13 @@ const fileOf = (k: string, w: string) => `${font.store.where}${font.store.kind =
 function renderKept() {
   const s = font.store;
   const where =
-    s.kind === "folder"
-      ? `${s.made ? "Kept" : "Will be kept"} in the font's own folder: ${s.where}${s.made ? "" : " (made on the first save)"}`
-      : s.kind === "legacy"
-        ? `Kept in this editor: ${s.where}. The font's repository has no moji-editor folder yet.`
-        : `This font is ${font.git ? `a copy of ${font.git} and is only read` : "read-only here"}. Your changes are kept in this editor: ${s.where}`;
+    s.kind === "browser"
+      ? 'Kept in this browser only, on this computer. "Download my changes" gives you the files.'
+      : s.kind === "folder"
+        ? `${s.made ? "Kept" : "Will be kept"} in the font's own folder: ${s.where}${s.made ? "" : " (made on the first save)"}`
+        : s.kind === "legacy"
+          ? `Kept in this editor: ${s.where}. The font's repository has no moji-editor folder yet.`
+          : `This font is ${font.git ? `a copy of ${font.git} and is only read` : "read-only here"}. Your changes are kept in this editor: ${s.where}`;
   const lines =
     font.mode === "skeleton"
       ? `Centre lines from ${font.lines}.`
@@ -2166,7 +2174,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     );
   weight = wantWeight && font.weights.includes(wantWeight) ? wantWeight : (font.weights[0] as string);
   for (const w of font.weights) {
-    const face = new FontFace(fontFamily(w), `url(/api/fonts/${font.id}/${w}/file)`);
+    const face = new FontFace(fontFamily(w), `url(${font.files?.[w] ?? `/api/fonts/${font.id}/${w}/file`})`);
     document.fonts.add(face);
     face.load().catch(() => {});
   }
@@ -3469,7 +3477,7 @@ function renderListed() {
     ? listNow.fonts
         .map(
           (f) =>
-            `<div class="line"><span></span><span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span>${f.weights.length ? esc(f.weights.join(", ")) : f.there ? "no font file" : "folder not found"}</span><span title="The font: ${esc(f.where)}&#10;Work on it is kept in: ${esc(f.kept)}${f.git ? `&#10;Copied from: ${esc(f.git)}` : ""}">${esc(f.where)}${f.git ? ` · copied from ${esc(f.git)}` : ""}${f.readOnly ? ` · read-only, work kept in ${esc(f.kept)}` : ""}</span><button type="button" data-remove="${f.id}">Remove from list</button></div>`,
+            `<div class="line"><span></span><span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span>${f.weights.length ? esc(f.weights.join(", ")) : f.there ? "no font file" : "folder not found"}</span><span title="The font: ${esc(f.where)}&#10;Work on it is kept in: ${esc(f.kept)}${f.git ? `&#10;Copied from: ${esc(f.git)}` : ""}">${esc(f.where)}${f.git ? ` · copied from ${esc(f.git)}` : ""}${f.readOnly ? ` · read-only, work kept in ${esc(f.kept)}` : ""}</span>${f.fixed ? "<span></span>" : `<button type="button" data-remove="${f.id}">Remove from list</button>`}</div>`,
         )
         .join("")
     : '<p class="hint">No font is in the list yet.</p>';
@@ -3505,8 +3513,10 @@ async function cloneFont() {
   }
 }
 
-async function openAdd(first = "look") {
+async function openAdd(first = listNow.ways?.[0] ?? "look") {
   saidAdd("");
+  if (listNow.ways)
+    for (const b of $("add-ways").querySelectorAll<HTMLElement>("[data-way]")) b.hidden = !listNow.ways.includes(b.dataset.way as string);
   showWay(first);
   $<HTMLButtonElement>("one-add").disabled = !oneFound || Boolean(oneFound.listed);
   if (!$<HTMLInputElement>("look-path").value) $<HTMLInputElement>("look-path").value = listNow.lookIn;
@@ -3582,7 +3592,7 @@ async function init() {
       ? "No font file was found for any font in the list."
       : 'No font is in the list yet: "Add font" finds the ones on this computer.',
   );
-  await openAdd(fonts.length ? "list" : "look");
+  await openAdd(fonts.length ? "list" : undefined);
 }
 
 init().catch((e: Error) => {
@@ -3683,7 +3693,12 @@ $("sheet-open").addEventListener("click", () => {
   $<HTMLInputElement>("sheet-words").value = $<HTMLInputElement>("preview-text").value;
   $<HTMLInputElement>("sheet-name").value ||= "sheet";
   $("sheet-said").textContent = "";
-  $("sheet-save").textContent = font.store.kind === "overlay" ? "Save to the editor's copy" : "Save to the font's repository";
+  $("sheet-save").textContent = {
+    folder: "Save to the font's repository",
+    legacy: "Save to the font's repository",
+    overlay: "Save to the editor's copy",
+    browser: "Save in this browser",
+  }[font.store.kind];
   $<HTMLImageElement>("sheet-image").removeAttribute("src");
   $<HTMLDialogElement>("sheet").showModal();
   drawSheet();
