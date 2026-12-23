@@ -5,6 +5,7 @@ import {
   invertMatrix,
   lockedIndexes,
   type Matrix,
+  markedIndexes,
   parsePath,
   serialisePath,
   strokeBounds,
@@ -21,6 +22,7 @@ export type StrokeData = {
   trim: [number, number] | null;
   m: Matrix | null;
   locked?: [number, number][];
+  even?: [number, number][];
 };
 
 export type GlyphData = {
@@ -34,7 +36,7 @@ export type GlyphData = {
   fitY?: [number, number];
 };
 
-export type Stroke = Omit<StrokeData, "d" | "locked"> & { contours: Contour[] };
+export type Stroke = Omit<StrokeData, "d" | "locked" | "even"> & { contours: Contour[] };
 export type Doc = { mode: "skeleton" | "outline"; strokes: Stroke[]; sides: [number, number]; advance: number | null };
 
 /** A glyph's lines, bearings and advance as a file holds them. */
@@ -74,6 +76,10 @@ export function strokeFromData(s: StrokeData): Stroke {
     const n = contours[ci]?.nodes[ni];
     if (n) n.locked = true;
   }
+  for (const [ci, ni] of s.even ?? []) {
+    const n = contours[ci]?.nodes[ni];
+    if (n) n.even = true;
+  }
   return { contours, weight: s.weight, gain: s.gain, width: s.width, trim: s.trim, m: s.m };
 }
 
@@ -112,6 +118,7 @@ export function docToVersion(doc: Doc): Version {
       gain: s.gain,
       trim: s.trim && [...s.trim],
       ...(lockedIndexes(s.contours).length ? { locked: lockedIndexes(s.contours) } : {}),
+      ...(markedIndexes(s.contours, "even").length ? { even: markedIndexes(s.contours, "even") } : {}),
       ...(s.m ? { matrix: s.m, sourceD: serialisePath(transformContours(s.contours, invertMatrix(s.m))) } : {}),
     })),
     sides: [...doc.sides],
@@ -171,7 +178,7 @@ export function confirmedGlyphs(files: EditFile[]) {
         tag: tag.name,
         confirmedAt: tag.at,
         draftDiffers: !sameShape(f, tag),
-        strokes: tag.strokes.map(({ locked: _, ...s }) => s),
+        strokes: tag.strokes.map(({ locked: _, even: __, ...s }) => s),
         sides: tag.sides,
         advance: tag.advance,
         original: f.original,

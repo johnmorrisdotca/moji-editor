@@ -3,9 +3,11 @@ import {
   alignNodes,
   angleBetween,
   type Contour,
+  canEven,
   carryLocks,
   cloneContours,
   deleteNode,
+  evenHandles,
   insertNode,
   invertMatrix,
   lineAngle,
@@ -456,5 +458,69 @@ describe("the segment under the pointer", () => {
     expect(angleBetween(55.31, 55.31)).toBe(0);
     const tail = lineAngle({ x: 394, y: 382 }, { x: 652, y: 755 });
     expect(angleBetween(tail, lineAngle({ x: 652, y: 755 }, { x: 394, y: 382 }))).toBe(0);
+  });
+});
+
+describe("handles of one length on both sides", () => {
+  const smooth = (): Node => ({ x: 100, y: 100, in: { x: 100, y: 40 }, out: { x: 100, y: 130 }, smooth: true });
+
+  it("mirrors a dragged handle through the point when asked, and leaves the other side's length alone otherwise", () => {
+    const n = smooth();
+    moveHandle(n, "out", { x: 100, y: 180 });
+    expect(n.in).toEqual({ x: 100, y: 40 });
+    moveHandle(n, "out", { x: 100, y: 180 }, true);
+    expect(n.in).toEqual({ x: 100, y: 20 });
+    moveHandle(n, "in", { x: 40, y: 20 }, true);
+    expect(n.out).toEqual({ x: 160, y: 180 });
+  });
+
+  it("keeps the angle and changes both lengths together when the drag stays on the handle's line", () => {
+    const n = smooth();
+    const before = lineAngle(n, n.out as { x: number; y: number });
+    moveHandle(n, "out", setLength(n, n.out as { x: number; y: number }, 75), true);
+    expect(n.out).toEqual({ x: 100, y: 175 });
+    expect(n.in).toEqual({ x: 100, y: 25 });
+    expect(lineAngle(n, n.in as { x: number; y: number })).toBe(before);
+  });
+
+  it("follows the mark on the point without the key, and does nothing on a corner or with one handle", () => {
+    const kept = { ...smooth(), even: true };
+    moveHandle(kept, "in", { x: 100, y: 10 });
+    expect(kept.out).toEqual({ x: 100, y: 190 });
+    const corner = { ...smooth(), smooth: false };
+    moveHandle(corner, "out", { x: 100, y: 180 }, true);
+    expect(corner.in).toEqual({ x: 100, y: 40 });
+    expect(canEven(corner)).toBe(false);
+    const single: Node = { ...smooth(), in: null };
+    moveHandle(single, "out", { x: 100, y: 180 }, true);
+    expect(single.in).toBeNull();
+    expect(canEven(single)).toBe(false);
+  });
+
+  it("evens once from the named handle, or from the longer one", () => {
+    const n = smooth();
+    evenHandles(n);
+    expect([n.in, n.out]).toEqual([
+      { x: 100, y: 40 },
+      { x: 100, y: 160 },
+    ]);
+    const m = smooth();
+    evenHandles(m, "out");
+    expect(m.in).toEqual({ x: 100, y: 70 });
+    const corner = { ...smooth(), smooth: false };
+    evenHandles(corner);
+    expect(corner.out).toEqual({ x: 100, y: 130 });
+  });
+
+  it("keeps the mark through a copy and a transform, and a locked point's handles still even out", () => {
+    const [c] = parsePath("M0 0 C10 0 20 10 30 30 C40 50 60 60 90 60");
+    const n = (c as Contour).nodes[1] as Node;
+    n.even = true;
+    n.locked = true;
+    expect(cloneContours([c as Contour])[0]?.nodes[1]?.even).toBe(true);
+    expect(transformContours([c as Contour], [1, 0, 0, 1, 5, 5])[0]?.nodes[1]?.even).toBe(true);
+    moveHandle(n, "out", { x: 50, y: 70 });
+    expect([n.x, n.y]).toEqual([30, 30]);
+    expect(Math.hypot((n.in?.x ?? 0) - 30, (n.in?.y ?? 0) - 30)).toBeCloseTo(Math.hypot(20, 40), 9);
   });
 });

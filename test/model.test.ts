@@ -133,6 +133,17 @@ describe("locked points in a document", () => {
     expect("locked" in (docToEdit(original, original, meta, "now").strokes[0] ?? {})).toBe(false);
   });
 
+  it("keeps the points whose handles stay even, in the file and in a version, beside the same path", () => {
+    const doc = docFromGlyph(glyph(AMP, 105));
+    (doc.strokes[0]?.contours[0]?.nodes[2] as Node).even = true;
+    const file = docToEdit(doc, docFromGlyph(glyph(AMP, 105)), meta, "now");
+    expect(file.strokes[0]?.d).toBe(AMP);
+    expect(file.strokes[0]?.even).toEqual([[0, 2]]);
+    expect(docFromEdit(JSON.parse(JSON.stringify(file)))).toEqual(doc);
+    expect(docFromVersion(docToVersion(doc), "skeleton").strokes[0]?.contours[0]?.nodes[2]?.even).toBe(true);
+    expect("even" in (docToEdit(docFromGlyph(glyph(AMP, 105)), doc, meta, "now").strokes[0] ?? {})).toBe(false);
+  });
+
   it("reads a file written before locks existed, and one whose lock points nowhere", () => {
     const file = docToEdit(docFromGlyph(glyph(AMP, 105)), docFromGlyph(glyph(AMP, 105)), meta, "now");
     expect(lockedIndexes(docFromEdit(file).strokes[0]?.contours ?? [])).toEqual([]);

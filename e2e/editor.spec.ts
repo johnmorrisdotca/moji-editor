@@ -753,3 +753,55 @@ test("pointing at a line shows its angle and size beside the selected one's, wit
   expect(await path(page)).toBe(AMP);
   expect(errors).toEqual([]);
 });
+
+test("hold the key and both handles of a smooth point take one length; the point can keep them even", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const lengths = async () => [await page.locator('[data-k="in-l"]').inputValue(), await page.locator('[data-k="out-l"]').inputValue()];
+  const keep = page.getByRole("checkbox", { name: "Keep handles even" });
+  const drag = async (from: [number, number], to: [number, number], keys: string[]) => {
+    for (const k of keys) await page.keyboard.down(k);
+    await dragOn(page, from, to);
+    for (const k of keys) await page.keyboard.up(k);
+  };
+
+  await clickOn(page, 307, 49);
+  expect(await lengths()).toEqual(["152", "95.33"]);
+  await drag([402.33, 49], [420, 49], ["Meta"]);
+  expect(await lengths()).toEqual(["113", "113"]);
+  expect(await path(page)).toContain("C76 182 194 49 307 49 C420 49");
+  await expect(page.locator("#readout")).toContainText("other side 113");
+  await drag([420, 49], [440, 90], ["Meta", "Shift"]);
+  expect(await lengths()).toEqual(["133", "133"]);
+  expect(await page.locator('[data-k="out-a"]').inputValue()).toBe("0");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await clickOn(page, 307, 49);
+  expect(await lengths()).toEqual(["113", "113"]);
+
+  await dragOn(page, [420, 49], [470, 49]);
+  expect(await lengths()).toEqual(["113", "163"]);
+  await page.getByRole("button", { name: "Even handles" }).click();
+  expect(await lengths()).toEqual(["163", "163"]);
+  await keep.check();
+  await dragOn(page, [144, 49], [207, 49]);
+  expect(await lengths()).toEqual(["100", "100"]);
+  await page.locator('[data-k="out-l"]').fill("120");
+  await page.locator('[data-k="out-l"]').press("Enter");
+  expect(await lengths()).toEqual(["120", "120"]);
+  await expect(page.locator("#status")).toContainText("Saved");
+  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8"));
+  expect(saved.strokes[0].even).toEqual([[0, 2]]);
+
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  await clickOn(page, 307, 49);
+  await expect(keep).toBeChecked();
+  await dragOn(page, [427, 49], [397, 49]);
+  expect(await lengths()).toEqual(["90", "90"]);
+
+  await clickOn(page, 202, 278);
+  await expect(page.getByRole("button", { name: "Even handles" })).toBeDisabled();
+  await expect(keep).toBeDisabled();
+  expect(errors).toEqual([]);
+});

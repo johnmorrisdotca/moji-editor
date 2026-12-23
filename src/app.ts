@@ -456,6 +456,11 @@ function selectionHtml(): string {
       if (!h) continue;
       out += `<div class="fields"><b>${which === "in" ? "Handle in" : "Handle out"}</b>${numField(`${which}-a`, "Angle °", fmt(G.lineAngle(n, h), 2))}${numField(`${which}-l`, "Length", fmt(G.dist(n, h), 2))}</div>`;
     }
+    const evenable = G.canEven(n);
+    const why = evenable
+      ? `Give both handles the length of the ${sel.handle ? "selected" : "longer"} one`
+      : "Only for a smooth point with two handles";
+    out += `<div class="fields" title="${why}"><button type="button" data-a="even" ${evenable ? "" : "disabled"}>Even handles</button><label><input type="checkbox" data-k="keep-even" ${n.even ? "checked" : ""} ${evenable ? "" : "disabled"}/>Keep handles even</label></div>`;
     out += `<div class="fields"><button type="button" data-a="del" ${n.locked ? "disabled" : ""}>Delete point</button>${lockButtons()}${n.locked ? '<span class="note">Locked: only its handles move.</span>' : ""}</div>`;
     return out;
   }
@@ -1271,9 +1276,10 @@ svg.addEventListener("pointermove", (e) => {
       const along = Math.max(1, (p.x - n.x) * drag.dir.x + (p.y - n.y) * drag.dir.y);
       to = { x: n.x + drag.dir.x * along, y: n.y + drag.dir.y * along };
     } else to = snapPt(p, e.altKey);
-    G.moveHandle(n, drag.ref.which, to);
+    G.moveHandle(n, drag.ref.which, to, e.metaKey || e.ctrlKey);
     drag.moved = true;
-    readout(to, `   handle ${fmt(G.lineAngle(n, to))}°  length ${fmt(G.dist(n, to))}`);
+    const far = n[drag.ref.which === "in" ? "out" : "in"];
+    readout(to, `   handle ${fmt(G.lineAngle(n, to))}°  length ${fmt(G.dist(n, to))}${far ? `  other side ${fmt(G.dist(n, far))}` : ""}`);
     touch();
   } else if (drag.kind === "pen") {
     if (Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
@@ -1501,6 +1507,14 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   }
   if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
   if ((k === "x" || k === "y") && one?.locked) return renderInspector();
+  if (k === "keep-even" && one) {
+    if ((input as HTMLInputElement).checked) {
+      one.even = true;
+      G.evenHandles(one, sel.handle?.which);
+    } else delete one.even;
+    pushUndo(before);
+    return touch();
+  }
   if ((k === "x" || k === "y") && one) G.moveNode(one, k === "x" ? v - one.x : 0, k === "y" ? v - one.y : 0);
   else if ((name === "in-a" || name === "out-a" || name === "in-l" || name === "out-l") && one) {
     const which = k.startsWith("in") ? "in" : "out";
@@ -1597,6 +1611,7 @@ function action(a: string) {
   if (name === "del-stroke" && d.strokes[i]?.contours.some((c) => c.nodes.some((n) => n.locked)))
     return setStatus("This line has locked points: unlock them before deleting the line.");
   if ((a === "lock" || a === "unlock") && sel.nodes.length) G.setLocked(sel.nodes.map(nodeAt), a === "lock");
+  else if (a === "even" && one) G.evenHandles(nodeAt(one), sel.handle?.which);
   else if (name === "align" && sel.nodes.length > 1) G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
   else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);

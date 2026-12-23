@@ -1,6 +1,6 @@
 export type Pt = { x: number; y: number };
-/** A locked point keeps its place; its handles can still be moved. */
-export type Node = { x: number; y: number; in: Pt | null; out: Pt | null; smooth: boolean; locked?: boolean };
+/** A locked point keeps its place; its handles can still be moved. An even point keeps both handles the same length. */
+export type Node = { x: number; y: number; in: Pt | null; out: Pt | null; smooth: boolean; locked?: boolean; even?: boolean };
 export type Contour = { nodes: Node[]; closed: boolean };
 export type Matrix = [number, number, number, number, number, number];
 export type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -191,6 +191,7 @@ export function cloneContours(contours: Contour[]): Contour[] {
       out: n.out && { ...n.out },
       smooth: n.smooth,
       ...(n.locked ? { locked: true } : {}),
+      ...(n.even ? { even: true } : {}),
     })),
   }));
 }
@@ -383,6 +384,7 @@ export function transformContours(contours: Contour[], m: Matrix): Contour[] {
       out: n.out && applyMatrix(m, n.out),
       smooth: n.smooth,
       ...(n.locked ? { locked: true } : {}),
+      ...(n.even ? { even: true } : {}),
     })),
   }));
 }
@@ -487,27 +489,39 @@ export function carryLocks(from: Contour[], to: Contour[]): void {
   if (held.size) for (const c of to) for (const n of c.nodes) if (held.has(`${n.x},${n.y}`)) n.locked = true;
 }
 
-/** Where the locked points are, as [contour, point] pairs. */
-export function lockedIndexes(contours: Contour[]): [number, number][] {
+/** Where the points with a mark are, as [contour, point] pairs. */
+export function markedIndexes(contours: Contour[], mark: "locked" | "even"): [number, number][] {
   const out: [number, number][] = [];
   contours.forEach((c, ci) => {
     c.nodes.forEach((n, ni) => {
-      if (n.locked) out.push([ci, ni]);
+      if (n[mark]) out.push([ci, ni]);
     });
   });
   return out;
 }
 
+export const lockedIndexes = (contours: Contour[]) => markedIndexes(contours, "locked");
+
 /** Put a handle somewhere. On a smooth point the opposite handle turns to stay in line and keeps its length. */
-export function moveHandle(n: Node, which: "in" | "out", to: Pt): void {
+export function moveHandle(n: Node, which: "in" | "out", to: Pt, even = false): void {
   n[which] = { x: to.x, y: to.y };
   const other = which === "in" ? "out" : "in";
   const o = n[other];
   if (!n.smooth || !o) return;
   const len = dist(n, to);
   if (len < 1e-9) return;
-  const ol = dist(n, o);
+  const ol = even || n.even ? len : dist(n, o);
   n[other] = { x: n.x - ((to.x - n.x) * ol) / len, y: n.y - ((to.y - n.y) * ol) / len };
+}
+
+/** True when a point's two handles can be kept even: it is smooth and has both. */
+export const canEven = (n: Node): boolean => n.smooth && Boolean(n.in && n.out);
+
+/** Give both handles of a smooth point one length: that of the named handle, or of the longer one. */
+export function evenHandles(n: Node, from?: "in" | "out"): void {
+  if (!canEven(n)) return;
+  const which = from ?? (dist(n, n.in as Pt) >= dist(n, n.out as Pt) ? "in" : "out");
+  moveHandle(n, which, n[which] as Pt, true);
 }
 
 /** Make a point smooth (handles in one line, made if missing) or a corner (handles free). */
