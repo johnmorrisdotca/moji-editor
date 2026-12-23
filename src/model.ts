@@ -7,6 +7,7 @@ import {
   lockedIndexes,
   type Matrix,
   markedIndexes,
+  moveNode,
   parsePath,
   serialisePath,
   strokeBounds,
@@ -257,6 +258,41 @@ export function docMetrics(doc: Doc): { box: Box | null; shift: number; advance:
   if (doc.mode === "outline") return { box, shift: 0, advance: doc.advance ?? 0 };
   if (!box) return { box, shift: 0, advance: doc.advance ?? 0 };
   return { box, shift: doc.sides[0] - box.x0, advance: doc.advance ?? Math.round(box.x1 - box.x0 + doc.sides[0] + doc.sides[1]) };
+}
+
+type Both = { x: number; y: number };
+
+/**
+ * The centre of a glyph's ink and of its frame (the advance across; cap height, at 0, to the baseline down), and how far
+ * the ink's is from the frame's: to the right and downwards when positive. Null for a glyph with no ink.
+ */
+export function centresOf(doc: Doc, baseline: number): { ink: Both; frame: Both; off: Both } | null {
+  const { box, shift, advance } = docMetrics(doc);
+  if (!box) return null;
+  const ink = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+  const frame = { x: advance / 2 - shift, y: baseline / 2 };
+  const near = (v: number) => Math.round(v * 100) / 100 + 0;
+  return { ink, frame, off: { x: near(ink.x - frame.x), y: near(ink.y - frame.y) } };
+}
+
+/**
+ * Put the ink on the frame's centre across, leaving the advance as it is. An outline's points move. Centre lines stay:
+ * the build places the ink by the left space, so the two side spaces are shared out. False when nothing changed.
+ */
+export function centreInk(doc: Doc, whole: boolean): boolean {
+  const { box, advance } = docMetrics(doc);
+  if (!box) return false;
+  const near = (v: number) => (whole ? Math.round(v) : Math.round(v * 100) / 100) + 0;
+  if (doc.mode === "outline") {
+    const dx = near(advance / 2 - (box.x0 + box.x1) / 2);
+    if (!dx) return false;
+    for (const s of doc.strokes) for (const c of s.contours) for (const n of c.nodes) moveNode(n, dx, 0);
+    return true;
+  }
+  const left = near((advance - (box.x1 - box.x0)) / 2);
+  if (left === doc.sides[0]) return false;
+  doc.sides = [left, Math.round((doc.sides[0] + doc.sides[1] - left) * 100) / 100];
+  return true;
 }
 
 /**

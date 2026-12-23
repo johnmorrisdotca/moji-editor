@@ -42,6 +42,7 @@ type FontDetail = {
     guides?: boolean;
     raw?: boolean;
     extremes?: boolean;
+    centres?: boolean;
   };
   compare: { set?: M.CompareSet } & Partial<Record<M.Extreme, string>>;
   licence: string;
@@ -118,6 +119,7 @@ let otherMode: "" | "over" | "beside" = "";
 let otherPlaced: { dx: number; doc: M.Doc; label: string } | null = null;
 const differs = new Map<string, boolean>();
 let showExtremes = false;
+let showCentres = false;
 let compare: FontDetail["compare"] = {};
 let inkCache = new Map<string, G.Box | null>();
 let linked = false;
@@ -443,6 +445,7 @@ function sendSettings() {
       guides: showGuides,
       raw: rawView,
       ...(showExtremes ? { extremes: true } : {}),
+      ...(showCentres ? { centres: true } : {}),
     },
     compare: Object.keys(compare).length || Object.keys(font.compare).length ? compare : undefined,
   });
@@ -864,6 +867,46 @@ function extremesMarkup(found: Partial<Record<M.Extreme, Measured>>, ink: G.Box 
   return out;
 }
 
+const offAcross = (v: number) => (v ? `ink ${fmt(Math.abs(v), 2)} ${v > 0 ? "right" : "left"} of the frame` : "centred");
+const offDown = (v: number) => (v ? `ink ${fmt(Math.abs(v), 2)} ${v > 0 ? "below" : "above"} the frame` : "centred");
+
+/** The true centre lines of the ink (solid) and of the frame (dashed), each named with its place and the distance apart. */
+function centresMarkup(u: number): string {
+  const c = M.centresOf(doc(), font.baseline);
+  if (!c) return "";
+  const [x1, y1] = [view.x + view.w, view.y + view.h];
+  let out = "";
+  for (const [cls, at] of [
+    ["frame", c.frame],
+    ["inked", c.ink],
+  ] as const) {
+    out += `<line class="centre ${cls}" data-c="${cls}-x" x1="${at.x}" x2="${at.x}" y1="${view.y}" y2="${y1}"/>`;
+    out += `<line class="centre ${cls}" data-c="${cls}-y" x1="${view.x}" x2="${x1}" y1="${at.y}" y2="${at.y}"/>`;
+  }
+  const fs = 11 * u;
+  out += `<text class="centre inked" x="${c.ink.x + 4 * u}" y="${y1 - 80 * u}" font-size="${fs}">ink centre ${fmt(c.ink.x, 2)}</text>`;
+  out += `<text class="centre frame" x="${c.frame.x + 4 * u}" y="${y1 - 64 * u}" font-size="${fs}">frame centre ${fmt(c.frame.x, 2)} · ${offAcross(c.off.x)}</text>`;
+  const [upper, lower] = c.ink.y <= c.frame.y ? [-4, 12] : [12, -4];
+  out += `<text class="centre inked" x="${view.x + 40 * u}" y="${c.ink.y + upper * u}" font-size="${fs}">ink centre ${fmt(c.ink.y, 2)} · ${offDown(c.off.y)}</text>`;
+  out += `<text class="centre frame" x="${view.x + 40 * u}" y="${c.frame.y + lower * u}" font-size="${fs}">frame centre ${fmt(c.frame.y, 2)}</text>`;
+  return out;
+}
+
+/** The same numbers in the side bar, with the button that centres the ink across. The rows are there with the lines on or off. */
+function centresHtml(): string {
+  const c = M.centresOf(doc(), font.baseline);
+  const row = (name: string, ink: number, frame: number, off: string) =>
+    `<div class="note">${name}: ink ${fmt(ink, 2)} · frame ${fmt(frame, 2)} · ${off}</div>`;
+  const rows = c
+    ? row("Across", c.ink.x, c.frame.x, offAcross(c.off.x)) + row("Up and down", c.ink.y, c.frame.y, offDown(c.off.y))
+    : '<div class="note">This glyph has no ink.</div>';
+  const why =
+    doc().mode === "outline"
+      ? "Move the points so the ink sits in the middle of the advance"
+      : "Share the two side spaces out so the ink sits in the middle of the advance; the lines and the advance stay";
+  return `<div id="centres"><h2>True centres</h2>${rows}<div class="fields"><button type="button" data-a="centre-ink" title="${why}" ${M.centreInk(M.cloneDoc(doc()), snap) ? "" : "disabled"}>Centre the ink across</button></div></div>`;
+}
+
 /** The side bar's four rows: which glyph each is, its size, and this glyph's. A box being typed in is left alone. */
 function renderCompare(now: ReturnType<typeof extremesNow>) {
   $("extremes-show").classList.toggle("on", showExtremes);
@@ -997,6 +1040,7 @@ function renderCanvas() {
     }
   const extremes = showExtremes || panel === "ghosts" ? extremesNow() : null;
   if (showExtremes && extremes) out += extremesMarkup(extremes.found, ink, u);
+  if (showCentres) out += centresMarkup(u);
   const from = referenceMark();
   if (from) out += `<path class="refmark" d="M${from[0].x} ${from[0].y}L${from[1].x} ${from[1].y}"/>`;
   const two = pair();
@@ -1241,7 +1285,7 @@ function renderInspector() {
   } else {
     info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
-  $("glyph-info").innerHTML = info;
+  $("glyph-info").innerHTML = info + centresHtml();
   $("versions").innerHTML = versionsHtml();
   $("sel").innerHTML = selectionHtml();
 
@@ -1302,6 +1346,7 @@ function renderChrome() {
   $("raw-view").hidden = font.mode !== "skeleton" || !font.weights.some(isBold);
   $("raw-view").classList.toggle("on", rawView);
   $("view-rulers").classList.toggle("on", showRulers);
+  $("view-centres").classList.toggle("on", showCentres);
   renderGuides();
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
@@ -1960,6 +2005,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   showGuides = font.view.guides ?? true;
   rawView = font.view.raw ?? false;
   showExtremes = font.view.extremes ?? false;
+  showCentres = font.view.centres ?? false;
   compare = { ...font.compare };
   const other = localStorage.getItem(`moji-other-${id}`);
   const rulers = localStorage.getItem("moji-rulers");
@@ -2524,6 +2570,7 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "b") toggleBuilt();
   else if (k === "s") {
     snap = !snap;
+    renderInspector();
     renderChrome();
   } else if (k === "l") {
     if (sel.nodes.length) action(sel.nodes.every((r) => nodeAt(r).locked) ? "unlock" : "lock");
@@ -2785,6 +2832,13 @@ function action(a: string) {
     return renderInspector();
   }
   const before = snapshot();
+  if (a === "centre-ink") {
+    if (d.mode === "outline" && d.strokes.some((s) => s.contours.some((c) => c.nodes.some((n) => n.locked))))
+      return setStatus("This glyph has locked points: unlock them before moving the ink.");
+    if (!M.centreInk(d, snap)) return setStatus("The ink is as near the centre as whole units allow.");
+    pushUndo(before);
+    return touch();
+  }
   if (a === "del") return deleteSelected();
   if (name === "del-stroke" && d.strokes[i]?.contours.some((c) => c.nodes.some((n) => n.locked)))
     return setStatus("This line has locked points: unlock them before deleting the line.");
@@ -2985,8 +3039,14 @@ $("view-fill").addEventListener("click", () => {
   renderAll();
 });
 $("view-built").addEventListener("click", toggleBuilt);
+$("view-centres").addEventListener("click", () => {
+  showCentres = !showCentres;
+  saveSettings();
+  renderAll();
+});
 $("view-snap").addEventListener("click", () => {
   snap = !snap;
+  renderInspector();
   renderChrome();
 });
 $("zoom-in").addEventListener("click", () => zoom(0.8));

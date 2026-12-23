@@ -33,6 +33,7 @@ export type FontView = {
   guides?: boolean;
   raw?: boolean;
   extremes?: boolean;
+  centres?: boolean;
 };
 /** What a glyph is measured against for width and height: a set of characters, and any the person named instead. */
 export type FontCompare = {
@@ -145,7 +146,7 @@ export function cleanFontJson(raw: unknown): { font: FontJson; problems: string[
     const view: FontView = {};
     if (v.ghosts === "behind" || v.ghosts === "beside") view.ghosts = v.ghosts;
     if (v.other === "" || v.other === "over" || v.other === "beside") view.other = v.other;
-    for (const k of ["rulers", "shape", "built", "guides", "raw", "extremes"] as const)
+    for (const k of ["rulers", "shape", "built", "guides", "raw", "extremes", "centres"] as const)
       if (Object.hasOwn(v, k) && typeof v[k] === "boolean") view[k] = v[k] as boolean;
     if (!isRecord(raw.view) || Object.keys(view).length !== Object.keys(v).length) bad("some of view");
     font.view = view;

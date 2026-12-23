@@ -877,6 +877,28 @@ dialog {
 #canvas text.x.least {
   fill: #b01818;
 }
+#canvas line.centre.inked {
+  stroke: #c25a00;
+  stroke-width: 1.5;
+}
+#canvas line.centre.frame {
+  stroke: #5d3a9b;
+  stroke-width: 1.5;
+  stroke-dasharray: 10 4;
+}
+#canvas text.centre {
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #f8f5eb;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+#canvas text.centre.inked {
+  fill: #9a4700;
+}
+#canvas text.centre.frame {
+  fill: #5d3a9b;
+}
 #canvas .refmark {
   stroke: #e08a00;
   stroke-width: 3;

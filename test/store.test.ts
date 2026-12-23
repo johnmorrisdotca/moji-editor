@@ -144,8 +144,8 @@ describe("font.json", () => {
 describe("what a glyph is measured against", () => {
   it("keeps a known set and single characters, and says it dropped the rest", () => {
     const good = { set: "kana", widest: "W", narrowest: "\u{20000}" };
-    expect(cleanFontJson({ compare: good, view: { extremes: true } })).toEqual({
-      font: { compare: good, view: { extremes: true } },
+    expect(cleanFontJson({ compare: good, view: { extremes: true, centres: true } })).toEqual({
+      font: { compare: good, view: { extremes: true, centres: true } },
       problems: [],
     });
     const hostile = { set: "__proto__", widest: "WW", tallest: 7, shortest: "x".repeat(100000), onload: "run()" };

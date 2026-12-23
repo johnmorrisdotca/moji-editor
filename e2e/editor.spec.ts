@@ -16,7 +16,7 @@ import {
   segmentNodes,
   transformContours,
 } from "../src/geometry.ts";
-import { boldFit, docBounds, docFromEdit, docFromGlyph, type GlyphData } from "../src/model.ts";
+import { boldFit, docBounds, docFromEdit, docFromGlyph, docFromOutline, type GlyphData } from "../src/model.ts";
 import { AMP, DATA, EDITS, ENV, FIXTURE, folder, LIST, OUTSIDE, resetFixture, root } from "./fixture.ts";
 
 /** Where the lines font's saved glyphs are kept: in the moji-editor folder of its own repository. */
@@ -2797,5 +2797,69 @@ test("the widest and narrowest, tallest and shortest of a set are drawn over the
   await expect(page.locator("#cmp-widest")).toHaveValue("R");
   await expect(page.locator("#cmp-narrowest")).toHaveValue("A");
   await expect(page.locator("#size-widest")).toContainText("675 units");
+  expect(errors).toEqual([]);
+});
+
+test("true centres: the ink's and the frame's, with the distance between, and a button that centres the ink, kept with the font", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8"));
+  const at = async (which: string) =>
+    Number(await page.locator(`#canvas line[data-c="${which}"]`).getAttribute(which.endsWith("x") ? "x1" : "y1"));
+  const centre = page.getByRole("button", { name: "Centre the ink across" });
+  await openAmpersand(page);
+  await expect(page.locator("#canvas line.centre")).toHaveCount(0);
+  await tab(page, "Glyph");
+  await expect(centre).toBeDisabled();
+  await page.locator('[data-k="side-l"]').fill("102");
+  await page.locator('[data-k="side-l"]').press("Enter");
+  await expect(page.locator("#centres")).toContainText(/ink (19\.\d+|20) right of the frame/);
+  const canvas = await page.locator("#canvas").boundingBox();
+
+  await page.locator("#view-centres").click();
+  await expect(page.locator("#canvas line.centre")).toHaveCount(4);
+  expect((await at("inked-x")) - (await at("frame-x"))).toBeCloseTo(20, 0);
+  expect(await at("frame-y")).toBe(350);
+  await expect(page.locator("#canvas text.centre.frame").first()).toContainText(/ink (19\.\d+|20) right of the frame/);
+  await expect.poll(() => kept().view?.centres).toBe(true);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
+  await shot(page, "41-true-centres.png");
+
+  const draft = await path(page);
+  await centre.click();
+  await expect(page.locator("#centres")).toContainText("Across: ink");
+  await expect(centre).toBeDisabled();
+  await expect(page.locator('[data-k="side-l"]')).toHaveValue("82");
+  await expect(page.locator('[data-k="side-r"]')).toHaveValue("82");
+  expect(await path(page)).toBe(draft);
+  expect((await at("inked-x")) - (await at("frame-x"))).toBeCloseTo(0, 0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator('[data-k="side-l"]')).toHaveValue("102");
+
+  await page.reload();
+  await expect(page.locator("#canvas line.centre")).toHaveCount(4);
+  await expect(page.locator("#view-centres")).toHaveClass(/on/);
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+  }
+
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  await expect(page.locator("#canvas line.centre")).toHaveCount(0);
+  await tab(page, "Glyph");
+  const before = await path(page);
+  await page.locator('[data-k="advance"]').fill("900");
+  await page.locator('[data-k="advance"]').press("Enter");
+  await centre.click();
+  await expect(page.locator("#centres")).toContainText("centred");
+  expect(await path(page)).not.toBe(before);
+  const box = docBounds(docFromOutline(await path(page), 900)) as { x0: number; x1: number };
+  expect((box.x0 + box.x1) / 2).toBeCloseTo(450, 0);
   expect(errors).toEqual([]);
 });

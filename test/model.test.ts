@@ -4,6 +4,8 @@ import {
   boldFit,
   boldGain,
   COMPARE_SETS,
+  centreInk,
+  centresOf,
   cloneDoc,
   compareWeights,
   confirmedGlyphs,
@@ -507,5 +509,38 @@ describe("the widest, narrowest, tallest and shortest of a set", () => {
         .map(([k]) => k);
     expect([of("AZ"), of("az"), of("09"), of("あんアヺ")]).toEqual([["capitals"], ["small"], ["figures"], ["kana"]]);
     for (const mark of "&゛ー・Ａ") expect(of(mark)).toEqual([]);
+  });
+});
+
+describe("true centres", () => {
+  const square = (advance: number) => docFromOutline("M100 100L300 100L300 700L100 700Z", advance);
+
+  it("measures the ink against the advance, and cap height to baseline", () => {
+    expect(centresOf(square(600), 700)).toEqual({ ink: { x: 200, y: 400 }, frame: { x: 300, y: 350 }, off: { x: -100, y: 50 } });
+    expect(centresOf(docFromOutline("", 600), 700)).toBeNull();
+  });
+
+  it("moves an outline's ink to the middle of the advance, by whole units when asked", () => {
+    const doc = square(601);
+    expect(centreInk(doc, true)).toBe(true);
+    expect(docBounds(doc)).toMatchObject({ x0: 201, x1: 401, y0: 100, y1: 700 });
+    expect(doc.advance).toBe(601);
+    expect(centreInk(doc, true)).toBe(false);
+    expect(centreInk(doc, false)).toBe(true);
+    expect(centresOf(doc, 700)?.off.x).toBe(0);
+  });
+
+  it("shares the side spaces out round centre lines, which stay, and keeps the advance", () => {
+    const doc = docFromGlyph(glyph(AMP, 105, { sides: [90, 30] }));
+    const before = docMetrics(doc);
+    expect(centreInk(doc, false)).toBe(true);
+    expect(doc.sides[0] + doc.sides[1]).toBeCloseTo(120, 6);
+    expect(docMetrics(doc).advance).toBe(before.advance);
+    expect(docMetrics(doc).box).toEqual(before.box);
+    expect(centresOf(doc, 700)?.off.x).toBe(0);
+    const fixed = docFromGlyph(glyph(AMP, 105, { advance: 1000 }));
+    centreInk(fixed, false);
+    expect(fixed.advance).toBe(1000);
+    expect(centresOf(fixed, 700)?.off.x).toBeCloseTo(0, 1);
   });
 });
