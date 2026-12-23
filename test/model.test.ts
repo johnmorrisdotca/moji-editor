@@ -16,11 +16,13 @@ import {
   docMetrics,
   docToEdit,
   docToVersion,
+  draftOutdated,
   type EditFile,
   fitDoc,
   fontMovedOn,
   type GlyphData,
   glyphState,
+  linesOf,
   nextTagName,
   pointKeys,
   roundMoved,
@@ -447,5 +449,37 @@ describe("two weights of one glyph", () => {
     expect(roundMoved(doc, before)).toBe(true);
     expect(n.out).toEqual({ x: 590, y: 81 });
     expect([n.x, n.y]).toEqual([376, 75]);
+  });
+});
+
+describe("a draft whose font drawing has changed", () => {
+  const was = docFromGlyph(glyph(AMP, 105));
+  const draft = docFromGlyph(glyph(AMP.replace("M707 653", "M720 640"), 105));
+  const now = docFromGlyph(glyph(AMP.replace("M707 653", "M700 660"), 105));
+  const file = docToEdit(draft, was, meta, "now");
+
+  it("is asked about only when the font draws something else than when the draft began", () => {
+    expect(draftOutdated(file, was)).toBe(false);
+    expect(draftOutdated(file, now)).toBe(true);
+    expect(draftOutdated(file, docFromGlyph(glyph(AMP, 130)))).toBe(true);
+    expect(draftOutdated(undefined, now)).toBe(false);
+    expect(draftOutdated(file, null)).toBe(false);
+  });
+
+  it("is not asked about again for the drawing the draft was kept over, and is for the next one", () => {
+    const kept = docToEdit(draft, was, meta, "later", { original: file.original, keptOver: linesOf(now) });
+    expect(kept.original).toEqual(file.original);
+    expect(draftOutdated(kept, now)).toBe(false);
+    expect(draftOutdated(kept, docFromGlyph(glyph(AMP.replace("M707 653", "M690 660"), 105)))).toBe(true);
+  });
+
+  it("is not asked about when the draft already draws what the font does, or when the two are of different kinds", () => {
+    expect(draftOutdated(file, draft)).toBe(false);
+    expect(draftOutdated(file, docFromOutline("M0 0L10 0L10 10Z", 100))).toBe(false);
+    expect(draftOutdated({ ...file, mode: "outline" }, docFromOutline("", 0))).toBe(false);
+  });
+
+  it("is not stopped by a keptOver that is not a list", () => {
+    expect(draftOutdated({ ...file, keptOver: "all" as never }, now)).toBe(true);
   });
 });

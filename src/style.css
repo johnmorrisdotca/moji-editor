@@ -227,6 +227,10 @@ main {
 .cell.on.confirmed.half::before {
   border-color: #6fdc9a;
 }
+.cell.moved {
+  outline: 2px dashed #3b8de0;
+  outline-offset: -3px;
+}
 .cell.differ {
   box-shadow: inset 0 -3px 0 #d99a00;
 }
@@ -335,6 +339,25 @@ main {
   background: rgb(248 245 235 / 0.85);
   color: #0a7a7a;
   font-weight: 600;
+}
+/* Laid over the canvas in a place of its own above the pointer's numbers, so showing it moves nothing. */
+#moved {
+  position: absolute;
+  left: 40px;
+  right: 10px;
+  bottom: 34px;
+  width: fit-content;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 8px;
+  background: #fff7e0;
+  border: 1px solid #d99a00;
+  border-radius: 6px;
+}
+#moved[hidden] {
+  display: none;
 }
 #readout {
   bottom: 8px;

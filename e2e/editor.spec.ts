@@ -2673,3 +2673,73 @@ test("the page fits a wide window and a phone's", async ({ page }) => {
     }
   }
 });
+
+test("a draft whose font drawing has changed says so on the canvas, and can be kept or given up with nothing lost", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const lines = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const redraw = (to: string) => writeFileSync(lines, before.replaceAll("M707 653", to));
+  const saved = () => JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8"));
+  const cell = page.locator('#grid .cell[data-key="0026"]').first();
+  const notice = page.locator("#moved");
+  const canvas = () => page.locator("#canvas").boundingBox();
+  try {
+    await openAmpersand(page);
+    await dragOn(page, [707, 653], [720, 640]);
+    await expect(page.locator("#status")).toContainText("Saved");
+    const draft = await path(page);
+    await expect(notice).toBeHidden();
+    await expect(cell).not.toHaveClass(/moved/);
+    const place = await canvas();
+
+    redraw("M700 660");
+    await page.reload();
+    await expect(notice).toContainText("Regular and Bold drawing of this glyph changed");
+    await expect(cell).toHaveClass(/moved/);
+    await expect(page.locator('#grid .cell[data-key="0038"]')).not.toHaveClass(/moved/);
+    expect(await canvas()).toEqual(place);
+    expect(await path(page)).toBe(draft);
+    await shot(page, "39-font-drawing-changed.png");
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => overflow(page)).toBe(0);
+      const [box, stage] = [await notice.boundingBox(), await page.locator("#stage").boundingBox()];
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((stage?.x ?? 0) + (stage?.width ?? 0));
+    }
+    await page.setViewportSize({ width: 1600, height: 1000 });
+
+    await page.getByRole("button", { name: "Keep my draft" }).click();
+    await expect(notice).toBeHidden();
+    await expect(cell).not.toHaveClass(/moved/);
+    await expect.poll(() => saved().keptOver?.[0]?.d).toContain("M700 660");
+    expect(saved().strokes[0].d).toBe(draft);
+    expect(saved().original[0].d).toBe(AMP);
+    await page.reload();
+    await expect(page.locator("#status")).toContainText("Edited");
+    await expect(notice).toBeHidden();
+
+    redraw("M690 670");
+    await page.reload();
+    await expect(notice).toBeVisible();
+    await page.getByRole("button", { name: "Use the font's new drawing" }).click();
+    await expect(notice).toBeHidden();
+    await expect(cell).not.toHaveClass(/moved/);
+    expect(await path(page)).toMatch(/^M690 670 /);
+    await expect.poll(() => saved().strokes[0].d).toMatch(/^M690 670 /);
+    expect(saved().original[0].d).toMatch(/^M690 670 /);
+    expect(saved().keptOver).toBeUndefined();
+    expect(saved().tags).toMatchObject([{ name: "draft before font change", strokes: [{ d: draft }] }]);
+    await tab(page, "Versions");
+    await expect(page.locator("#versions")).toContainText("draft before font change");
+    await page.reload();
+    await expect(page.locator("#status")).toContainText("Edited");
+    await expect(notice).toBeHidden();
+    expect(errors).toEqual([]);
+  } finally {
+    writeFileSync(lines, before);
+  }
+});

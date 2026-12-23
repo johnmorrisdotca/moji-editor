@@ -63,6 +63,8 @@ export type EditFile = Version & {
   mode: "skeleton" | "outline";
   linked: boolean;
   original: { d: string; width: number }[];
+  /** The font's lines the person kept this draft over, when the font's own drawing changed after the draft began. */
+  keptOver?: { d: string; width: number }[];
   tags?: Tag[];
   chosen?: string;
   space: { unitsPerEm: number; baseline: number; yDown: true };
@@ -131,6 +133,23 @@ export function docToVersion(doc: Doc): Version {
 export function sameShape(a: Version, b: Version): boolean {
   const key = (v: Version) => JSON.stringify([v.strokes.map((s) => [s.d, s.width, s.weight, s.gain, s.trim]), v.sides, v.advance]);
   return key(a) === key(b);
+}
+
+/** A glyph's lines as `original` and `keptOver` hold them. */
+export const linesOf = (doc: Doc) => doc.strokes.map((s) => ({ d: serialisePath(s.contours), width: s.width }));
+
+/**
+ * True when the font's own drawing has changed since the draft was started and the person has not said what to do about
+ * this drawing. Nothing to ask when the draft already draws what the font now draws, when the draft was made from the
+ * other kind of drawing (outline or centre lines), or when the font file has no such glyph.
+ */
+export function draftOutdated(file: EditFile | undefined, fontNow: Doc | null): boolean {
+  if (!file || !fontNow || file.mode !== fontNow.mode || !fontMovedOn(file, fontNow)) return false;
+  if (fontNow.mode === "outline" && fontNow.strokes.every((s) => !s.contours.length)) return false;
+  const now = linesOf(fontNow);
+  const same = (lines: { d: string; width: number }[] | undefined) =>
+    Array.isArray(lines) && JSON.stringify(lines.map((l) => ({ d: l?.d, width: l?.width }))) === JSON.stringify(now);
+  return !same(file.keptOver) && !same(file.strokes);
 }
 
 /** True when the font's own lines are no longer the ones this glyph's draft was first made from. */
@@ -205,7 +224,7 @@ export function docToEdit(
   original: Doc,
   meta: Pick<EditFile, "font" | "weight" | "codepoint" | "char" | "linked" | "space">,
   savedAt: string,
-  kept: Partial<Pick<EditFile, "original" | "tags" | "chosen">> = {},
+  kept: Partial<Pick<EditFile, "original" | "keptOver" | "tags" | "chosen">> = {},
 ): EditFile {
   const chosen = kept.tags?.some((t) => t.name === kept.chosen) ? kept.chosen : undefined;
   return {
@@ -217,7 +236,8 @@ export function docToEdit(
     mode: doc.mode,
     ...docToVersion(doc),
     linked: meta.linked,
-    original: kept.original ?? original.strokes.map((s) => ({ d: serialisePath(s.contours), width: s.width })),
+    original: kept.original ?? linesOf(original),
+    ...(kept.keptOver ? { keptOver: kept.keptOver } : {}),
     ...(kept.tags?.length ? { tags: kept.tags } : {}),
     ...(chosen ? { chosen } : {}),
     space: meta.space,

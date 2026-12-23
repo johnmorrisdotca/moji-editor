@@ -1224,6 +1224,11 @@ function renderChrome() {
   $("other").innerHTML = ow
     ? `<span>${esc(ow)}</span>${(["over", "beside"] as const).map((m) => `<button type="button" data-other="${m}" class="${otherMode === m ? "on" : ""}" title="Show this glyph in ${esc(ow)} ${m === "over" ? "over the one being edited" : "beside the one being edited"}; click again to hide it. It is only shown: ${esc(ow)} is edited after W.">${m === "over" ? "Over" : "Beside"}</button>`).join("")}`
     : "";
+  const moved = movedWeights(key);
+  $("moved").hidden = !moved.length;
+  $("moved-text").textContent = moved.length
+    ? `The font's own ${moved.join(" and ")} drawing of this glyph changed after your draft began.`
+    : "";
   const set = workingSet();
   $("set").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   $("set").innerHTML =
@@ -1241,6 +1246,9 @@ function renderChrome() {
     c.classList.toggle("confirmed", state === "confirmed" || state === "changed");
     c.classList.toggle("half", halfConfirmed(c.dataset.key as string));
     c.classList.toggle("differ", weightsDiffer(c.dataset.key as string));
+    const stale = movedWeights(c.dataset.key as string).length > 0;
+    c.classList.toggle("moved", stale);
+    c.title = `${c.title.split(" · ")[0]}${stale ? " · the font's drawing changed after your draft began" : ""}`;
   }
 }
 
@@ -1317,7 +1325,12 @@ async function saveNow(note?: string) {
         space: { unitsPerEm: font.upm, baseline: font.baseline, yDown: true },
       },
       stamp,
-      { original: edits[`${k}-${w}`]?.original, tags: v?.tags, chosen: v?.chosen ?? undefined },
+      {
+        original: edits[`${k}-${w}`]?.original,
+        keptOver: edits[`${k}-${w}`]?.keptOver,
+        tags: v?.tags,
+        chosen: v?.chosen ?? undefined,
+      },
     );
     edits[`${k}-${w}`] = file;
     differs.delete(k);
@@ -1564,6 +1577,52 @@ function deleteTag() {
   versionsChanged(`Deleted the version “${tag.name}”`);
 }
 
+/** The weights of a glyph whose own drawing in the font has changed under the saved draft. */
+const movedWeights = (k: string) =>
+  font.weights.filter((w) => edits[`${k}-${w}`] && M.draftOutdated(edits[`${k}-${w}`], originalDoc(w, k)));
+
+/** Go on with the draft: remember which drawing of the font that was chosen over, so it is not asked about again. */
+function keepDraft() {
+  const moved = movedWeights(key);
+  if (!moved.length) return;
+  for (const w of moved) (edits[`${key}-${w}`] as M.EditFile).keptOver = M.linesOf(originals[w] as M.Doc);
+  dirty = true;
+  saveNow("Kept your draft");
+  renderChrome();
+}
+
+/** Start the glyph again from what the font draws now. The draft is kept as a version first, so nothing is lost. */
+function takeFontDrawing() {
+  const moved = movedWeights(key);
+  if (!moved.length) return;
+  const taken = new Set(Object.values(versions).flatMap((v) => v.tags.map((t) => t.name)));
+  let name = "draft before font change";
+  for (let n = 2; taken.has(name); n++) name = `draft before font change ${n}`;
+  const at = new Date().toISOString();
+  const drafts = moved.map((w) => [w, M.docToVersion(stored(w))] as const);
+  pushUndo();
+  let held = false;
+  for (const [w, draft] of drafts) {
+    const v = versions[w] as (typeof versions)[string];
+    if (!v.tags.some((t) => M.sameShape(t, draft))) {
+      v.tags.push({ name, at, ...draft });
+      held = true;
+    }
+    docs[w] = M.cloneDoc(originals[w] as M.Doc);
+    delete fits[w];
+    const { keptOver: _, ...file } = edits[`${key}-${w}`] as M.EditFile;
+    edits[`${key}-${w}`] = { ...file, original: M.linesOf(originals[w] as M.Doc) };
+  }
+  const [a, b] = font.weights;
+  if (linked && a && b && docs[a] && docs[b]) linked = M.sameLines(stored(a), stored(b));
+  settle();
+  remember();
+  sel = { nodes: [], seg: null, handle: null };
+  active = 0;
+  pen = null;
+  versionsChanged(`Took the font's new drawing${held ? `; your draft is the version “${name}”` : ""}`);
+}
+
 /** One line on how the two weights stand to each other, and the buttons that put them in step. Always the same height. */
 function weightsHtml(): string {
   const w = weightsNow();
@@ -1747,6 +1806,14 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   docCache = new Map();
   keyOfCp = new Map(font.chars);
   handView = false;
+  // A draft made from the font file's outline is compared with that outline, so those are read before the grid is marked.
+  for (const w of font.weights)
+    await ensureOutlines(
+      w,
+      Object.values(edits)
+        .filter((e) => e.weight === w && e.mode === "outline")
+        .map((e) => e.codepoint),
+    );
   weight = wantWeight && font.weights.includes(wantWeight) ? wantWeight : (font.weights[0] as string);
   for (const w of font.weights) {
     const face = new FontFace(fontFamily(w), `url(/api/fonts/${font.id}/${w}/file)`);
@@ -2788,6 +2855,8 @@ $("zoom-fit").addEventListener("click", () => {
   renderCanvas();
 });
 $("revert").addEventListener("click", revert);
+$("moved-take").addEventListener("click", takeFontDrawing);
+$("moved-keep").addEventListener("click", keepDraft);
 $("confirm").addEventListener("click", () => confirmNow());
 $("other").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-other]");
