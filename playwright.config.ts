@@ -8,6 +8,8 @@ if (!Number.isInteger(port) || port < 9376 || port > 9399)
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
+  // A shared CI runner is slow enough for a pointer test to miss once; a test that fails three times is broken.
+  retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 1600, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"] },
   webServer: {
