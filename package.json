@@ -11,12 +11,12 @@
   },
   "packageManager": "pnpm@10.34.10",
   "scripts": {
-    "start": "node server/server.ts 9127",
+    "start": "node server/server.ts 9375",
     "export": "node server/export.ts",
     "lint": "biome check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "FUDE_TEST_PORT=9128 playwright test"
+    "test:browser": "FUDE_TEST_PORT=9376 playwright test"
   },
   "dependencies": {
     "opentype.js": "2.0.0"

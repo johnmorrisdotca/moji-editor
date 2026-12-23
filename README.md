@@ -10,7 +10,7 @@ It is made for fonts that are **drawn from code as stroked centre lines** (Asano
 
 ```sh
 pnpm install
-pnpm start        # http://localhost:9127
+pnpm start        # http://localhost:9375
 ```
 
 Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to font files in the font projects beside this one; nothing is copied here). For a font with a `skeleton` entry, the server reads the font's build script on start and keeps its centre lines in `data/` (git-ignored); `pnpm export` reads them again by hand.
@@ -80,7 +80,7 @@ edits/<font id>/<codepoint, hex>-<weight>.json     e.g. edits/asanova/0026-Regul
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test     # Biome, TypeScript, Vitest (geometry and file format)
-pnpm test:browser                            # Playwright on port 9128, edits go to test-results/
+pnpm test:browser                            # Playwright on port 9376, edits go to test-results/
 ```
 
 ## Built with

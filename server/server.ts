@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { config, fontConfig, fontDetail, fontList, fontPath, outlines, ROOT, refreshSkeleton } from "./fonts.ts";
 
 const port = Number(process.argv[2]);
-if (!Number.isInteger(port) || port < 9127 || port > 9151) {
-  console.error("usage: node server/server.ts <port>   (this project's ports are 9127 to 9151)");
+if (!Number.isInteger(port) || port < 9375 || port > 9399) {
+  console.error("usage: node server/server.ts <port>   (this project's ports are 9375 to 9399)");
   process.exit(1);
 }
 
