@@ -53,34 +53,33 @@
         <div id="readout"></div>
       </section>
       <aside id="right">
-        <section>
-          <h2>Glyph</h2>
-          <div id="glyph-info"></div>
-        </section>
-        <section>
-          <h2>Versions</h2>
-          <div id="versions"></div>
-        </section>
-        <section>
-          <h2>Selection</h2>
-          <div id="measure">
-            <span>Selected</span>
-            <div id="m-sel"></div>
-            <span>Pointer</span>
-            <div id="m-hov"></div>
-          </div>
+        <div id="measure">
+          <span>Selected</span>
+          <div id="m-sel"></div>
+          <span>Pointer</span>
+          <div id="m-hov"></div>
+        </div>
+        <div class="group" id="tabs" role="tablist" aria-label="Side bar">
+          <button type="button" role="tab" id="tab-selection" data-tab="selection" aria-controls="panel-selection">Selection</button>
+          <button type="button" role="tab" id="tab-glyph" data-tab="glyph" aria-controls="panel-glyph">Glyph</button>
+          <button type="button" role="tab" id="tab-versions" data-tab="versions" aria-controls="panel-versions">Versions</button>
+          <button type="button" role="tab" id="tab-ghosts" data-tab="ghosts" aria-controls="panel-ghosts">Ghosts</button>
+          <button type="button" role="tab" id="tab-guides" data-tab="guides" aria-controls="panel-guides">Guides</button>
+        </div>
+        <section role="tabpanel" id="panel-selection" aria-labelledby="tab-selection">
           <div id="sel"></div>
-        </section>
-        <section>
           <h2>Reference angle</h2>
           <div id="ref"></div>
         </section>
-        <section>
+        <section role="tabpanel" id="panel-glyph" aria-labelledby="tab-glyph">
+          <div id="glyph-info"></div>
           <h2 id="strokes-title">Lines</h2>
           <div id="strokes"></div>
         </section>
-        <section>
-          <h2>Ghost glyphs</h2>
+        <section role="tabpanel" id="panel-versions" aria-labelledby="tab-versions">
+          <div id="versions"></div>
+        </section>
+        <section role="tabpanel" id="panel-ghosts" aria-labelledby="tab-ghosts">
           <div class="row">
             <input id="ghosts" type="text" data-k="ghosts" placeholder="e.g. 8PR" aria-label="Characters to show as ghosts" />
             <div class="group">
@@ -97,8 +96,7 @@
             </div>
           </div>
         </section>
-        <section>
-          <h2>Guides</h2>
+        <section role="tabpanel" id="panel-guides" aria-labelledby="tab-guides">
           <div class="row">
             <input id="guide-new" type="number" step="any" placeholder="at" aria-label="Where a new guide goes" />
             <div class="group">

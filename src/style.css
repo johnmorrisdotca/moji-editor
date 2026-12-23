@@ -148,6 +148,30 @@ main {
 }
 #right {
   border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#measure,
+#tabs,
+#right details {
+  flex: none;
+}
+#tabs {
+  display: flex;
+  margin-bottom: 6px;
+}
+#tabs button {
+  flex: 1;
+  padding: 3px 2px;
+}
+#right section[role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+#right section[hidden] {
+  display: none;
 }
 #grid {
   display: grid;

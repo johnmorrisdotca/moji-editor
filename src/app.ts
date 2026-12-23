@@ -72,6 +72,8 @@ type Fit = { sy: number; ty: number };
 let fits: Record<string, Fit> = {};
 let rawView = false;
 let showRulers = localStorage.getItem("moji-rulers") !== "off";
+const PANELS = ["selection", "glyph", "versions", "ghosts", "guides"];
+let panel = PANELS.includes(localStorage.getItem("moji-panel") ?? "") ? (localStorage.getItem("moji-panel") as string) : "selection";
 /** A guide a person added. `glyph` names the one glyph it belongs to, or is null for every glyph of the font. */
 type OwnGuide = G.Guide & { id: string; label: string; locked: boolean; glyph: string | null };
 let ownGuides: OwnGuide[] = [];
@@ -1126,6 +1128,15 @@ const halfConfirmed = (k: string) =>
     font.weights.map((w) => edits[`${k}-${w}`]),
     font.weights,
   ).length > 0;
+
+/** One part of the side bar is shown at a time; the rows for the selected and the pointed-at piece stay above them all. */
+function showPanel() {
+  for (const p of PANELS) {
+    $(`panel-${p}`).hidden = p !== panel;
+    $(`tab-${p}`).classList.toggle("on", p === panel);
+    $(`tab-${p}`).setAttribute("aria-selected", String(p === panel));
+  }
+}
 
 function renderChrome() {
   if (!key) return;
@@ -2719,6 +2730,14 @@ $("other").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-other]");
   if (b) setOther(otherMode === b.dataset.other ? "" : (b.dataset.other as typeof otherMode));
 });
+$("tabs").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
+  if (!b) return;
+  panel = b.dataset.tab as string;
+  localStorage.setItem("moji-panel", panel);
+  showPanel();
+});
+showPanel();
 $("paste-replace").addEventListener("click", () => pasteInto(true));
 $("paste-add").addEventListener("click", () => pasteInto(false));
 window.addEventListener("beforeunload", () => {

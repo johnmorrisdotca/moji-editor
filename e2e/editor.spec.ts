@@ -77,6 +77,8 @@ const files = (dir: string): Record<string, string> =>
       )
     : {};
 
+/** Show one part of the side bar: Selection, Glyph, Versions, Ghosts or Guides. */
+const tab = (page: Page, name: string) => page.locator("#tabs").getByRole("tab", { name }).click();
 const path = (page: Page, i = 0) => page.locator(`[data-k="d:${i}"]`).inputValue();
 const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, name) });
 
@@ -196,6 +198,7 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
   expect(await path(page)).toContain("L210 278 C84 182");
   await page.getByRole("button", { name: "Undo" }).click();
 
+  await tab(page, "Ghosts");
   await page.locator("#ghosts").fill("R");
   await page.getByRole("button", { name: "Behind" }).click();
   const stem = await ghostLine(page, 0);
@@ -203,12 +206,14 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
   await expect(page.locator("#ref")).toContainText(`${Math.round(stem.angle * 100) / 100}°`);
   await expect(page.locator("#ref")).toContainText("R (straight line)");
   await clickOn(page, 454.5, 465.5);
+  await tab(page, "Selection");
   await page.getByRole("button", { name: "Apply to selected line" }).click();
   const leg = parsePath(await path(page))[0]?.nodes ?? [];
   expect(lineAngle(leg[0] as { x: number; y: number }, leg[1] as { x: number; y: number })).toBeCloseTo(stem.angle, 1);
   await shot(page, "09-angle-from-ghost.png");
   await page.getByRole("button", { name: "Undo" }).click();
 
+  await tab(page, "Glyph");
   await page.getByRole("button", { name: "Copy path" }).click();
   await expect(page.locator("#status")).toContainText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(AMP);
@@ -432,12 +437,36 @@ for (const width of [1600, 1200]) {
     await expect(page.locator("#sel")).toContainText("Handle out");
     expect(await boxes()).toEqual(before);
 
+    await expect(page.locator("#tabs button")).toHaveText(["Selection", "Glyph", "Versions", "Ghosts", "Guides"]);
+    await expect(page.locator("#tabs button.on")).toHaveText("Selection");
+    for (const [name, inside] of [
+      ["Glyph", "#strokes"],
+      ["Versions", "#versions"],
+      ["Ghosts", "#ghosts"],
+      ["Guides", "#guide-list"],
+    ] as const) {
+      await tab(page, name);
+      await expect(page.locator("#tabs button.on")).toHaveText(name);
+      await expect(page.locator("#tabs").getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(inside)).toBeVisible();
+      await expect(page.locator("#right section:visible")).toHaveCount(1);
+      await expect(page.locator("#measure")).toBeVisible();
+      expect(await boxes()).toEqual(before);
+    }
+    await page.locator("#tab-guides").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#tabs button.on")).toHaveText("Ghosts");
+    await page.locator("#tab-ghosts").blur();
+
     await page.locator("#preview-text").fill("HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG");
     expect(await boxes()).toEqual(before);
 
     await page.reload();
     await expect(page.locator("#status")).toContainText("Edited");
     expect(await boxes()).toEqual(before);
+    await expect(page.locator("#tabs button.on")).toHaveText("Ghosts");
+    await expect(page.locator("#ghosts")).toBeVisible();
 
     await page.route("**/api/edits/sample-lines/*", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
     await page.keyboard.press("ControlOrMeta+a");
@@ -578,6 +607,7 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   await expect(cell).not.toHaveClass(/confirmed/);
   await expect(rows.last()).toContainText("not in a version yet");
 
+  await tab(page, "Versions");
   await page.locator('[data-k="tag-name"]').fill("a");
   await act("Tag and confirm");
   await expect(status).toContainText("Tagged “a” and confirmed");
@@ -743,6 +773,7 @@ test("pointing at a line shows its angle and size beside the selected one's, wit
 
   await expect(hovered).toHaveText("–");
   await expect(selected).toHaveText("–");
+  await tab(page, "Ghosts");
   await page.locator("#ghosts").fill("R");
   await clickOn(page, 454.5, 465.5);
   const own = lineAngle({ x: 707, y: 653 }, { x: 202, y: 278 });
@@ -835,6 +866,7 @@ test("no orange mark stays behind when the glyph, the zoom, the lines or the gho
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
   };
 
+  await tab(page, "Ghosts");
   await page.locator("#ghosts").fill("R");
   const leg = await ghostLine(page, 0);
   await moveTo(leg.x, leg.y);
@@ -974,6 +1006,7 @@ test("two selected points show how far apart they are, and two selected lines ca
   await expect(page.locator("#canvas .measure")).toHaveCount(0);
   await fits();
 
+  await tab(page, "Glyph");
   await page.getByRole("button", { name: "Paste a path…" }).click();
   await page.locator("#paste-text").fill("M100 700 L180 0 M400 700 L330 0");
   await page.getByRole("button", { name: "Replace the whole glyph" }).click();
@@ -996,6 +1029,7 @@ test("two selected points show how far apart they are, and two selected lines ca
   await fits();
   await shot(page, "22-two-lines-one-angle.png");
 
+  await tab(page, "Selection");
   await page.getByRole("button", { name: "Average" }).click();
   let [left, right] = (await lines()) as [ReturnType<typeof segmentNodes>, ReturnType<typeof segmentNodes>];
   expect(lineAngle(...left)).toBeCloseTo(lineAngle(...right), 1);
@@ -1123,6 +1157,7 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
     await expect(page.locator("#view-snap")).toHaveClass(/on/);
     expect(await width()).toBe(zoomed);
   };
+  await tab(page, "Ghosts");
   await typed(page.locator("#ghosts"), "[A]vpfbswl0");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Backspace");
@@ -1133,6 +1168,7 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   await expect(set).toHaveText(["Q", "[", "A", "]"]);
   await typed(page.locator("#preview-text"), "[A] vpfbswl0");
   await unchanged("0051");
+  await tab(page, "Versions");
   await typed(page.locator('[data-k="tag-name"]'), "v[1]");
   await unchanged("0051");
   await page.keyboard.press("Escape");
@@ -1278,6 +1314,7 @@ test("guides: out of a ruler or by value, moved, locked, snapped to, lined up wi
   const status = page.locator("#status");
   const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "guides.json"), "utf8"));
   expect(existsSync(join(folder("sample-lines"), "guides.json"))).toBe(false);
+  await tab(page, "Guides");
   await expect(page.locator("#guide-align")).toBeDisabled();
   expect(await lines()).toEqual([]);
 
@@ -1435,6 +1472,7 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
   await page.goto("/#sample-lines/Regular/0047");
   const title = page.locator("#glyph-title");
   await expect(title).toContainText("U+0047");
+  await tab(page, "Ghosts");
   await page.locator("#ghosts").fill("8");
   await page.keyboard.press("Escape");
   const align = page.locator("#ghost-align button");
@@ -1538,6 +1576,7 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await expect(line).toHaveText("Weights in step. Same lines in both.");
   await page.locator("#linked").uncheck();
   await expect(line).toHaveText("Weights in step.");
+  await tab(page, "Versions");
   await expect(page.locator("#versions").getByRole("button", { name: "Copy these lines to Bold" })).toBeDisabled();
   await expect(page.locator("#filters").getByRole("button", { name: "Differ" })).toBeVisible();
 
@@ -1885,6 +1924,7 @@ test("the page says where a font's work is kept, and a font with no folder gets 
   expect(await page.locator("#canvas").boundingBox()).toEqual(box);
 
   await page.locator("#preview-text").fill("BAR");
+  await tab(page, "Ghosts");
   await page.locator("#ghosts").fill("AB");
   await expect.poll(() => [fontJson().preview, fontJson().references]).toEqual(["BAR", "AB"]);
   expect(fontJson().weights).toEqual({ Regular: "fonts/SampleOutline-Regular.otf" });
@@ -1937,6 +1977,7 @@ test("work kept in the editor's edits folder stays there until the font's own fo
   await expect(status).toHaveAttribute("title", /^Edited · .*edits\/sample-marks\/E000-Regular\.json$/);
   const second = await nudge("E001", 50);
   await expect(status).toHaveAttribute("title", /edits\/sample-marks\/E001-Regular\.json$/);
+  await tab(page, "Guides");
   await page.locator("#guide-new").fill("123");
   await page.getByRole("button", { name: "Add level" }).click();
   await expect.poll(() => Object.keys(files(old))).toEqual(["E000-Regular.json", "E001-Regular.json", "guides.json"]);
@@ -2011,6 +2052,7 @@ test("a read-only font is never written to: what is changed is kept in the edito
   await dragOn(page, [707, 653], [720, 640]);
   await expect(status).toContainText("Saved");
   await expect(status).toHaveAttribute("title", /data\/overlay\/sample-shared\/glyphs\/0026-Regular\.json$/);
+  await tab(page, "Guides");
   await page.locator("#guide-new").fill("300");
   await page.getByRole("button", { name: "Add level" }).click();
   await page.locator("#preview-text").fill("HAM");
