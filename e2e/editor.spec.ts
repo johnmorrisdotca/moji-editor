@@ -2863,3 +2863,36 @@ test("true centres: the ink's and the frame's, with the distance between, and a 
   expect((box.x0 + box.x1) / 2).toBeCloseTo(450, 0);
   expect(errors).toEqual([]);
 });
+
+/** The labels written straight on the canvas that run past its right edge. */
+const cutLabels = (page: Page) =>
+  page.evaluate(() => {
+    const edge = (document.getElementById("canvas") as Element).getBoundingClientRect().right;
+    return [...document.querySelectorAll("#canvas > text")]
+      .filter((t) => t.getBoundingClientRect().left < edge && t.getBoundingClientRect().right > edge + 0.5)
+      .map((t) => t.textContent);
+  });
+
+test("the glyph's title and the save message each have their own room, and no canvas label runs past the edge", async ({ page }) => {
+  await openAmpersand(page);
+  await page.locator("#view-centres").click();
+  const box = async (id: string) => (await page.locator(id).boundingBox()) as { x: number; y: number; width: number; height: number };
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+    const title = await box("#glyph-title");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#status")).toContainText("Saved");
+    const [status, readout, stage] = [await box("#status"), await box("#foot"), await box("#stage")];
+    expect(status.y).toBeGreaterThan(title.y + title.height);
+    expect(status.x + status.width).toBeLessThanOrEqual(stage.x + stage.width);
+    expect(readout.x + readout.width).toBeLessThanOrEqual(stage.x + stage.width);
+    expect((await box("#glyph-title")).y).toBe(title.y);
+    expect(await page.locator("#glyph-title").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await expect.poll(() => cutLabels(page)).toEqual([]);
+  }
+});

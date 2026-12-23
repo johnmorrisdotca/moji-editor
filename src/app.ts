@@ -934,6 +934,16 @@ function renderCompare(now: ReturnType<typeof extremesNow>) {
   }
 }
 
+/** A label whose line is on the canvas is read whole: one that would run past the right edge is moved back inside it. */
+function keepLabelsInside(u: number) {
+  const right = view.x + view.w;
+  for (const t of svg.querySelectorAll<SVGTextElement>(":scope > text")) {
+    if (Number(t.getAttribute("x")) >= right) continue;
+    const box = t.getBBox();
+    if (box.x + box.width > right - 4 * u) t.setAttribute("x", `${right - 4 * u - box.width}`);
+  }
+}
+
 function renderCanvas() {
   const d = docs[weight];
   if (!d) return;
@@ -1098,6 +1108,7 @@ function renderCanvas() {
   if (showRulers) out += rulersMarkup(u, x0, y0, x1, y1);
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.innerHTML = out;
+  keepLabelsInside(u);
   placeMarkers();
   renderMeasure(hover);
   renderCompare(extremes);

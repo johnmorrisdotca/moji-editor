@@ -256,34 +256,53 @@ main {
   cursor: grab;
 }
 #glyph-title,
-#readout {
-  position: absolute;
-  left: 40px;
+#readout,
+#status {
   padding: 2px 6px;
   background: rgb(248 245 235 / 0.85);
   border-radius: 4px;
   pointer-events: none;
 }
-#status {
+#glyph-title {
   position: absolute;
   top: 26px;
+  left: 40px;
+  max-width: calc(100% - 50px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+/* The pointer's numbers and the save message share the bottom line, each with its own room. */
+#foot {
+  position: absolute;
+  bottom: 8px;
+  left: 40px;
   right: 10px;
-  max-width: calc(100% - 300px);
-  padding: 2px 6px;
-  background: rgb(248 245 235 / 0.85);
-  border-radius: 4px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  pointer-events: none;
+}
+#readout {
+  flex: none;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+#readout:empty {
+  visibility: hidden;
+}
+#status {
+  margin-left: auto;
+  min-width: 0;
   color: #5b6670;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  pointer-events: none;
 }
 #status:empty {
   display: none;
-}
-#glyph-title {
-  top: 26px;
-  font-weight: 600;
 }
 #strip {
   position: absolute;
@@ -358,12 +377,6 @@ main {
 }
 #moved[hidden] {
   display: none;
-}
-#readout {
-  bottom: 8px;
-  font:
-    12px ui-monospace,
-    monospace;
 }
 #right section,
 #right details {
@@ -991,15 +1004,22 @@ dialog {
     flex-wrap: wrap;
     row-gap: 4px;
   }
-  #glyph-title {
-    max-width: calc(100% - 50px);
+  #foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  #readout {
+    max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
   #status {
-    top: 4px;
-    max-width: calc(100% - 50px);
+    margin-left: 0;
+    max-width: 100%;
+  }
+  #moved {
+    bottom: 58px;
   }
   #preview-text {
     width: 110px;
