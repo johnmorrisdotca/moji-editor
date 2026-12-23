@@ -7,3 +7,6 @@ data/
 edits/
 __pycache__/
 fonts.local.json
+/site/
+dist/
+.docs-examples/

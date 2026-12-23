@@ -1,0 +1,42 @@
+{
+  "fonts": [
+    {
+      "id": "asanova",
+      "name": "Asanova",
+      "font": {
+        "guides": [
+          { "y": 0, "label": "cap height" },
+          { "y": 68, "label": "round centre 68", "line": true },
+          { "y": 75, "label": "bar centre 75", "line": true },
+          { "y": 350, "label": "middle" },
+          { "y": 625, "label": "bar centre 625", "line": true },
+          { "y": 632, "label": "round centre 632", "line": true },
+          { "y": 700, "label": "baseline" }
+        ],
+        "bold": { "fitTallerThan": 350, "gains": [[138, 1.3], [104, 1.235], [0, 1.17]] },
+        "preview": "MARS ORBITER",
+        "references": "69",
+        "licence": "SIL Open Font License 1.1, © 2026 The Asanova Project Authors"
+      },
+      "files": [
+        {
+          "weight": "Regular",
+          "path": "fonts/Asanova-Regular.ttf",
+          "url": "https://github.com/johnmorrisdotca/asanova/releases/download/v1.1.0/Asanova-Regular.ttf",
+          "sha256": "fbce111cc2a55c26cb657e0d0f6813fccea759e038d4cf035d50d01a7c442e27"
+        },
+        {
+          "weight": "Bold",
+          "path": "fonts/Asanova-Bold.ttf",
+          "url": "https://github.com/johnmorrisdotca/asanova/releases/download/v1.1.0/Asanova-Bold.ttf",
+          "sha256": "98bf450b00dee41a1a5be68e006df8dd2a49ba50970daa3a94456148a6e454d9"
+        },
+        {
+          "centreLines": true,
+          "url": "https://github.com/johnmorrisdotca/asanova/releases/download/v1.1.0/Asanova-1.1.0-centre-lines.json",
+          "sha256": "1e5557924746937f1dbeaa8819c9bf63d3fa3ae0b1acf1c6b63424600025080b"
+        }
+      ]
+    }
+  ]
+}

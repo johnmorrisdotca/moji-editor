@@ -29,6 +29,6 @@
     }
   },
   "files": {
-    "includes": ["**", "!pnpm-lock.yaml", "!scripts/check-standard.mjs"]
+    "includes": ["**", "!pnpm-lock.yaml", "!scripts/check-standard.mjs", "!demo/index.html", "!site", "!e2e/docs-site.demo.mjs"]
   }
 }
