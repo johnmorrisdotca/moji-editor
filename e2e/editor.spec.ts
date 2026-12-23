@@ -2654,3 +2654,22 @@ test("what is shown is kept with the font, so another browser finds the same swi
   expect(outline().preview).toBe("");
   expect(errors).toEqual([]);
 });
+
+/** How far anything on the page runs past the window's right edge, in pixels. */
+const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test("the page fits a wide window and a phone's", async ({ page }) => {
+  await openAmpersand(page);
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+    for (const part of ["#stage", "#left", "#right", "#ghost-box", "#set", "#other"]) {
+      const box = (await page.locator(part).boundingBox()) as { x: number; width: number };
+      expect(box.width).toBeGreaterThan(50);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+    }
+  }
+});

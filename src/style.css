@@ -112,6 +112,7 @@ textarea {
 }
 .brand {
   font-size: 15px;
+  margin: 0;
 }
 .check {
   display: inline-flex;
@@ -860,4 +861,54 @@ dialog {
     60px system-ui,
     sans-serif;
   fill: var(--red);
+}
+
+@media (max-width: 760px) {
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+  body {
+    grid-template-rows: auto auto auto;
+  }
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #stage {
+    order: -1;
+    height: 560px;
+    overflow: hidden;
+  }
+  #left {
+    height: 420px;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+  #right {
+    height: 520px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  #strip {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  #glyph-title {
+    max-width: calc(100% - 50px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #status {
+    top: 4px;
+    max-width: calc(100% - 50px);
+  }
+  #preview-text {
+    width: 110px;
+  }
+  #keys {
+    display: none;
+  }
 }

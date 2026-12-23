@@ -8,7 +8,7 @@
   </head>
   <body>
     <header id="bar">
-      <strong class="brand">Moji Editor</strong>
+      <h1 class="brand">Moji Editor</h1>
       <fieldset class="group" id="weights" aria-label="Weight"></fieldset>
       <label class="check" id="link-wrap" title="When on, a change to the lines in one weight is copied to the other. Stroke widths stay separate.">
         <input type="checkbox" id="linked" /> Same lines in both weights
@@ -35,7 +35,7 @@
       <button type="button" id="revert" title="Delete this glyph's saved edit, with its versions, and go back to the font's own drawing">Revert glyph</button>
     </header>
     <main>
-      <aside id="left">
+      <aside id="left" aria-label="Fonts and characters">
         <fieldset class="group" id="fonts" aria-label="Font"></fieldset>
         <input id="search" type="search" placeholder="Type a character or U+0026" aria-label="Find a character" />
         <fieldset class="group" id="filters" aria-label="Show"></fieldset>
@@ -57,7 +57,7 @@
         <output id="status"></output>
         <div id="readout"></div>
       </section>
-      <aside id="right">
+      <aside id="right" aria-label="The selected piece and the open glyph">
         <div id="measure">
           <span>Selected</span>
           <div id="m-sel"></div>
@@ -129,7 +129,8 @@
     <footer>
       <div id="preview-row">
         <input id="preview-text" type="text" aria-label="Preview text" />
-        <div id="preview-scroll"><svg id="preview" aria-label="Preview"></svg></div>
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable by keyboard -->
+        <section id="preview-scroll" aria-label="Preview of the text" tabindex="0"><svg id="preview" aria-label="Preview"></svg></section>
       </div>
       <div id="keys">
         <span><kbd>click</kbd> select</span>
