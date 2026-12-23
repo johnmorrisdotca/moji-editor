@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Request, test } from "@playwright/test";
 import { tilde } from "../server/fonts.ts";
 import {
   angleBetween,
@@ -94,7 +94,6 @@ const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, n
 async function openAmpersand(page: Page) {
   await page.goto("/#sample-lines/Regular/0041");
   await expect(page.locator("#glyph-title")).toContainText("U+0041");
-  await page.getByRole("button", { name: "Sample Lines" }).click();
   await page.locator('#grid .cell[title="U+0026"]').click();
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
   await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
@@ -104,8 +103,21 @@ test.beforeAll(() => {
   mkdirSync(SHOTS, { recursive: true });
 });
 
-test.beforeEach(() => {
+/** The changes the page has sent and the server has not answered yet. */
+const owed = new Set<Request>();
+
+test.beforeEach(({ page }) => {
   resetFixture();
+  owed.clear();
+  page.on("request", (r) => r.method() !== "GET" && owed.add(r));
+  page.on("response", (r) => owed.delete(r.request()));
+  page.on("requestfailed", (r) => owed.delete(r));
+});
+
+// A save the page still owes would otherwise land in the next test's new fixture.
+test.afterEach(async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+  await expect.poll(() => [...owed].map((r) => `${r.method()} ${r.url()}`)).toEqual([]);
 });
 
 test("edit the ampersand, save, reload, then open another font's outline", async ({ page }) => {
@@ -224,7 +236,7 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
 
   await tab(page, "Glyph");
   await page.getByRole("button", { name: "Copy path" }).click();
-  await expect(page.locator("#status")).toContainText("Copied");
+  await expect(page.locator("#notice")).toContainText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(AMP);
 
   await page.getByRole("button", { name: "Paste a path…" }).click();
@@ -372,7 +384,7 @@ test("a locked point keeps its place while its handles and its neighbours move",
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Backspace");
   expect(await path(page)).toContain("L202 278 C60 170 155 49 307 49");
-  await expect(page.locator("#status")).toContainText("Locked points stay");
+  await expect(page.locator("#notice")).toContainText("Locked points stay");
 
   await clickOn(page, 454.5, 465.5);
   await expect(page.locator("#sel")).toContainText("one locked");
@@ -1481,7 +1493,7 @@ test("guides: out of a ruler or by value, moved, locked, snapped to, lined up wi
   await expect(page.locator("#guide-lock")).toHaveText("Unlock guide");
   await grab(560, 164, 560, 240);
   expect(await lines()).toEqual(["y 164"]);
-  await expect(status).toContainText("This guide is locked");
+  await expect(page.locator("#notice")).toContainText("This guide is locked");
   await page.keyboard.press("Delete");
   expect(await lines()).toEqual(["y 164"]);
   await expect(page.locator("#guide-delete")).toBeDisabled();
@@ -3020,7 +3032,7 @@ test("lock a ghost as a reference: it cannot be opened or selected, is dragged a
 
   const [gx, gy] = await pointOfGhost();
   await clickOn(page, gx, gy, 2);
-  await expect(page.locator("#status")).toContainText("8 is locked");
+  await expect(page.locator("#notice")).toContainText("8 is locked");
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
   await page.locator("#set button", { hasText: "8" }).click();
   await page.keyboard.press("]");
@@ -3116,4 +3128,29 @@ test("make a comparison sheet, save it in the font's folder without writing over
   expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
   rmSync(sheets, { recursive: true, force: true });
   expect(errors).toEqual([]);
+});
+
+test("a save that finishes late does not take the place of what was said since", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/api/edits/sample-lines/0026-*", async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.continue();
+  });
+  await openAmpersand(page);
+  await clickOn(page, 202, 278);
+  await page.keyboard.press("l");
+  await expect(page.locator("#status")).toHaveText("Saving…");
+  await dragOn(page, [202, 278], [240, 300]);
+  await expect(page.locator("#notice")).toContainText("Locked points stay");
+  const notice = await page.locator("#notice").boundingBox();
+  release();
+  await expect(page.locator("#status")).toContainText("Saved");
+  await expect(page.locator("#notice")).toContainText("Locked points stay");
+  expect(await page.locator("#notice").boundingBox()).toEqual(notice);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#status")).toContainText("Saved");
 });

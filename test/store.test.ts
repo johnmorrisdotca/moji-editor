@@ -732,3 +732,15 @@ describe("comparison sheets", () => {
     expect(tree(join(tmp, "elsewhere"))).toEqual([]);
   });
 });
+
+describe("a saved file", () => {
+  it("takes the place of a link rather than being written through it, and leaves no part behind", () => {
+    mkdirSync(join(root, "moji-editor", "glyphs"), { recursive: true });
+    const outside = join(tmp, "outside.json");
+    writeFileSync(outside, "kept");
+    symlinkSync(outside, join(root, "moji-editor", "glyphs", "0041-Regular.json"));
+    writeGlyph(font(), places, "0041-Regular", glyph("M1 1L2 2"));
+    expect(readFileSync(outside, "utf8")).toBe("kept");
+    expect(tree(join(root, "moji-editor", "glyphs"))).toEqual(["0041-Regular.json"]);
+  });
+});

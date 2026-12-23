@@ -170,7 +170,7 @@ let spaceDown = false;
 let filter = "All";
 let outlineCache: Record<string, Record<string, Outline>> = {};
 let docCache = new Map<string, M.Doc>();
-let lastDown: { t: number; x: number; y: number; reference?: Reference | null } = { t: 0, x: 0, y: 0 };
+let lastDown: { t: number; x: number; y: number; reference?: Reference | null } = { t: -Infinity, x: 0, y: 0 };
 let keyOfCp = new Map<number, string>();
 let saveTimer = 0;
 let dirty = false;
@@ -291,10 +291,18 @@ const nodeAt = (r: Ref) => contourAt(r).nodes[r.n] as G.Node;
 const isBold = (w: string) => w === "Bold";
 const sameRef = (a: Ref, b: Ref) => a.s === b.s && a.c === b.c && a.n === b.n;
 
+/** How the open glyph stands with its file: saving, saved, or why not. */
 function setStatus(text: string) {
   $("status").textContent = text;
   $("status").title = text;
 }
+
+/** Something said to the person, on its own line, so no save that finishes later takes its place. */
+function say(text: string) {
+  $("notice").textContent = text;
+}
+// It stays until the next thing the person does.
+for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, () => say(""), true);
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
@@ -403,7 +411,7 @@ const guideName = (g: G.Guide) => `${g.axis === "y" ? "level" : "upright"} ${fmt
 
 function saveGuides() {
   send("PUT", `/api/guides/${font.id}`, JSON.stringify({ guides: ownGuides })).catch((e: Error) => {
-    setStatus(`Could not save the guides: ${e.message}`);
+    say(`Could not save the guides: ${e.message}`);
   });
 }
 
@@ -462,7 +470,7 @@ function sendSettings() {
     compare: Object.keys(compare).length || Object.keys(font.compare).length ? compare : undefined,
   });
   send("PUT", `/api/settings/${font.id}`, body).catch((e: Error) => {
-    setStatus(`Could not save the font's settings: ${e.message}`);
+    say(`Could not save the font's settings: ${e.message}`);
   });
 }
 
@@ -477,7 +485,7 @@ function addGuide(axis: "x" | "y", at: number): OwnGuide {
 
 function removeGuide(g: OwnGuide | undefined) {
   if (!g) return;
-  if (g.locked) return setStatus("This guide is locked. Unlock it to move or delete it.");
+  if (g.locked) return say("This guide is locked. Unlock it to move or delete it.");
   ownGuides = ownGuides.filter((o) => o !== g);
   if (guideSel === g.id) guideSel = "";
   guidesChanged();
@@ -1228,7 +1236,7 @@ function lockButtons(): string {
 function segmentEnds(): [G.Node, G.Node] | null {
   if (!sel.seg) return null;
   const ends = G.turnEnds(...G.segmentNodes(contourAt(sel.seg), sel.seg.i), pivotEnd);
-  if (!ends) setStatus("Both ends of this line are locked: unlock one to turn or resize it.");
+  if (!ends) say("Both ends of this line are locked: unlock one to turn or resize it.");
   return ends;
 }
 
@@ -1654,11 +1662,11 @@ function versionsChanged(note: string) {
 function addTag(name: string, confirmed: boolean): boolean {
   const ws = tagWeights();
   if (!name || name.length > 40) {
-    setStatus("A version's name is 1 to 40 characters.");
+    say("A version's name is 1 to 40 characters.");
     return false;
   }
   if (ws.some((w) => versions[w]?.tags.some((t) => t.name === name))) {
-    setStatus(`There is already a version named “${name}”. Type another name.`);
+    say(`There is already a version named “${name}”. Type another name.`);
     return false;
   }
   const at = new Date().toISOString();
@@ -1713,14 +1721,14 @@ async function confirmNow(typed = "") {
   if (answer === only) return alone();
   if (answer !== "Both") return;
   if (!s.same && versions[weight]?.tags.some((t) => t.name === name))
-    return setStatus(`There is already a version named “${name}”. Type another name.`);
+    return say(`There is already a version named “${name}”. Type another name.`);
   const next: Record<string, M.Doc> = {};
   for (const o of behind) {
     const to = M.cloneDoc(stored(o));
     if (w?.shared && !M.sameLines(stored(), to)) M.copyCentreLines(stored(), to, isBold(o), font.bold);
     const held = versions[o]?.tags.find((t) => t.name === name);
     if (held && !M.sameShape(held, M.docToVersion(to)))
-      return setStatus(`${o} already has a different version named “${name}”. Type another name.`);
+      return say(`${o} already has a different version named “${name}”. Type another name.`);
     next[o] = to;
   }
   if (behind.some((o) => !M.sameLines(next[o] as M.Doc, stored(o)))) pushUndo();
@@ -1764,7 +1772,7 @@ function startAgain() {
   pen = null;
   picked = "";
   touch();
-  setStatus(`Started again from ${label}`);
+  say(`Started again from ${label}`);
 }
 
 function renameTag() {
@@ -1775,7 +1783,7 @@ function renameTag() {
   if (!name || name === old) return;
   const ws = tagWeights();
   if (name.length > 40 || ws.some((w) => versions[w]?.tags.some((t) => t.name === name)))
-    return setStatus(`There is already a version named “${name}”, or the name is over 40 characters.`);
+    return say(`There is already a version named “${name}”, or the name is over 40 characters.`);
   for (const w of ws) {
     const v = versions[w] as (typeof versions)[string];
     for (const t of v.tags) if (t.name === old) t.name = name;
@@ -2002,7 +2010,7 @@ async function copyToOther() {
   docs[w.other] = to;
   delete fits[w.other];
   touch();
-  setStatus(`Copied these lines to ${w.other}`);
+  say(`Copied these lines to ${w.other}`);
 }
 
 function setOther(mode: typeof otherMode) {
@@ -2135,12 +2143,12 @@ function renderGrid() {
     .filter(([cp]) => cp > 0x20 && cp !== 0xa0 && cp !== 0x3000)
     .map(([cp, k]) => `<button type="button" class="cell" data-key="${k}" title="U+${hex(cp)}">${esc(String.fromCodePoint(cp))}</button>`)
     .join("");
-  renderChrome();
 }
 
 async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   if (font) await saveNow();
   if (font) sendSettings();
+  const [was, turn] = [font?.id, opening];
   [font, edits] = await Promise.all([getJson<FontDetail>(`/api/fonts/${id}`), getJson<Record<string, M.EditFile>>(`/api/edits/${id}`)]);
   renderKept();
   outlineCache = {};
@@ -2212,7 +2220,8 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   if (before) localStorage.setItem(`moji-view-${id}`, before);
   localStorage.removeItem(`fude-view-${id}`);
   const held = JSON.parse(localStorage.getItem(`moji-view-${id}`) ?? "null");
-  await openGlyph(start);
+  // A glyph picked while the same font was being read again stays the one open.
+  await openGlyph(was === id && opening !== turn ? key : start);
   if (held && held.w > 0) {
     view = { x: anchorX() + held.dx, y: held.y, w: held.w, h: (held.w * svg.clientHeight) / Math.max(1, svg.clientWidth) };
     handView = true;
@@ -2220,7 +2229,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     renderCanvas();
   }
   if (font.refresh && /failed|not found/.test(font.refresh))
-    setStatus(`The font's centre lines could not be read again, so the last good ones are shown: ${font.refresh}`);
+    say(`The font's centre lines could not be read again, so the last good ones are shown: ${font.refresh}`);
 }
 
 function setWeight(w: string) {
@@ -2432,7 +2441,7 @@ svg.addEventListener("pointerdown", (e) => {
     if (top && side) return;
     const at = toDesign(e);
     const again = e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
-    lastDown = { t: again ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+    lastDown = { t: again ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY };
     if (again) {
       const along = top ? at.x : at.y;
       addGuide(top ? "x" : "y", snap ? Math.round(along) : Math.round(along * 100) / 100);
@@ -2455,11 +2464,11 @@ svg.addEventListener("pointerdown", (e) => {
   if (tool === "pen") return penDown(p, e);
   const hit = hitTest(p);
   const twice = !e.shiftKey && e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
-  lastDown = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+  lastDown = { t: twice || e.shiftKey ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY };
   const guide = hit ? undefined : shownGuides()[G.nearestGuide(shownGuides(), p, 4 * unit())];
   if (guide) {
     guideSel = guide.id;
-    if (guide.locked) setStatus("This guide is locked. Unlock it to move or delete it.");
+    if (guide.locked) say("This guide is locked. Unlock it to move or delete it.");
     else drag = { kind: "guide", id: guide.id };
     renderGuides();
   } else if (!hit) {
@@ -2468,7 +2477,7 @@ svg.addEventListener("pointerdown", (e) => {
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
   } else if (hit.type === "ghost" && locks[hit.from.key]) {
-    setStatus(lockedSay(String.fromCodePoint(Number.parseInt(hit.from.key, 16))));
+    say(lockedSay(String.fromCodePoint(Number.parseInt(hit.from.key, 16))));
     const at = [...(locks[hit.from.key] as [number, number])] as [number, number];
     drag = { kind: "ref", key: hit.from.key, start: p, at, moved: false, click: hit };
   } else if (hit.type === "ghost" && twice) {
@@ -2523,7 +2532,7 @@ svg.addEventListener("pointerdown", (e) => {
 window.addEventListener(
   "pointerdown",
   (e) => {
-    if (!svg.contains(e.target as Node)) lastDown.t = 0;
+    if (!svg.contains(e.target as Node)) lastDown.t = -Infinity;
   },
   true,
 );
@@ -2576,7 +2585,7 @@ svg.addEventListener("pointermove", (e) => {
     if (!drag.moved && Math.hypot(dx, dy) < 3 * unit()) return;
     drag.twice = null;
     drag.exact = e.altKey;
-    if (drag.base.every(([n]) => n.locked)) return setStatus(LOCKED);
+    if (drag.base.every(([n]) => n.locked)) return say(LOCKED);
     if (e.shiftKey) {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0;
       else dx = 0;
@@ -2700,7 +2709,7 @@ const LOCKED = "Locked points stay where they are: select them and press Unlock 
 
 function deleteSelected() {
   const free = sel.nodes.filter((r) => !nodeAt(r).locked);
-  if (free.length < sel.nodes.length) setStatus(LOCKED);
+  if (free.length < sel.nodes.length) say(LOCKED);
   if (!free.length) return;
   pushUndo();
   const d = doc();
@@ -2714,7 +2723,7 @@ function deleteSelected() {
 
 function nudge(dx: number, dy: number) {
   if (!sel.nodes.length) return;
-  if (!sel.handle && sel.nodes.every((r) => nodeAt(r).locked)) return setStatus(LOCKED);
+  if (!sel.handle && sel.nodes.every((r) => nodeAt(r).locked)) return say(LOCKED);
   pushUndo();
   if (sel.handle) {
     const n = nodeAt(sel.handle);
@@ -2845,10 +2854,10 @@ function toggleBuilt() {
 function copyText(text: string, what: string) {
   navigator.clipboard.writeText(text).then(
     () => {
-      setStatus(`Copied ${what}`);
+      say(`Copied ${what}`);
     },
     () => {
-      setStatus("Could not copy: select the text in the box and copy it by hand");
+      say("Could not copy: select the text in the box and copy it by hand");
     },
   );
 }
@@ -2892,7 +2901,7 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
     const [a, b] = looseNodes();
     if (!a || !b || sel.nodes.length !== 2) return renderInspector();
     if (b.locked) {
-      setStatus(LOCKED);
+      say(LOCKED);
       return renderInspector();
     }
     G.moveNode(b, k === "gap-x" ? a.x + v - b.x : 0, k === "gap-y" ? a.y + v - b.y : 0);
@@ -2936,7 +2945,7 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
       d.strokes[i].contours = typed;
       sel = { nodes: [], seg: null, handle: null };
     } catch (err) {
-      setStatus((err as Error).message);
+      say((err as Error).message);
       return;
     }
   } else return;
@@ -2957,7 +2966,7 @@ function action(a: string) {
     return renderInspector();
   }
   if (a === "cmp-go") return startVersus();
-  if (versus && name !== "ghost-align" && a !== "rulers") return setStatus("Leave the comparison to edit.");
+  if (versus && name !== "ghost-align" && a !== "rulers") return say("Leave the comparison to edit.");
   if (a.startsWith("lock:") || a.startsWith("back:")) {
     const k = a.slice(5);
     const g = ghostPlaced.find((x) => x.key === k);
@@ -3043,7 +3052,7 @@ function action(a: string) {
   if (name === "guide-add") {
     const box = $<HTMLInputElement>("guide-new");
     const at = Number(box.value);
-    if (box.value.trim() === "" || !Number.isFinite(at) || Math.abs(at) > 1e5) return setStatus("Type where the guide goes, as a number.");
+    if (box.value.trim() === "" || !Number.isFinite(at) || Math.abs(at) > 1e5) return say("Type where the guide goes, as a number.");
     addGuide(index as "x" | "y", at);
     box.value = "";
     return guidesChanged();
@@ -3093,14 +3102,14 @@ function action(a: string) {
   const before = snapshot();
   if (a === "centre-ink") {
     if (d.mode === "outline" && d.strokes.some((s) => s.contours.some((c) => c.nodes.some((n) => n.locked))))
-      return setStatus("This glyph has locked points: unlock them before moving the ink.");
-    if (!M.centreInk(d, snap)) return setStatus("The ink is as near the centre as whole units allow.");
+      return say("This glyph has locked points: unlock them before moving the ink.");
+    if (!M.centreInk(d, snap)) return say("The ink is as near the centre as whole units allow.");
     pushUndo(before);
     return touch();
   }
   if (a === "del") return deleteSelected();
   if (name === "del-stroke" && d.strokes[i]?.contours.some((c) => c.nodes.some((n) => n.locked)))
-    return setStatus("This line has locked points: unlock them before deleting the line.");
+    return say("This line has locked points: unlock them before deleting the line.");
   if ((a === "lock" || a === "unlock") && sel.nodes.length) G.setLocked(sel.nodes.map(nodeAt), a === "lock");
   else if (a === "even" && one) G.evenHandles(nodeAt(one), sel.handle?.which);
   else if (name === "align" && sel.nodes.length > 1) {
@@ -3114,7 +3123,7 @@ function action(a: string) {
     if (!to) return;
     G.alignToGuide(nodes, to);
     wholeNext = snap;
-    if (nodes.some((n) => n.locked)) setStatus(LOCKED);
+    if (nodes.some((n) => n.locked)) say(LOCKED);
   } else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
   else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
@@ -3131,12 +3140,12 @@ function action(a: string) {
     for (const i of [0, 1] as const) {
       if (Math.abs(G.angleBetween(now[i], want[i])) < 1e-9) continue;
       const ends = G.turnEnds(...two.ends[i], i ? pivotEnd : pivotFirst);
-      if (!ends) return setStatus(`Both ends of the ${two.names[i]} line are locked: unlock one to turn it.`);
+      if (!ends) return say(`Both ends of the ${two.names[i]} line are locked: unlock one to turn it.`);
       lines.push(ends);
       angles.push(want[i]);
     }
-    if (!lines.length) return setStatus("The two lines already have the same angle.");
-    if (!G.turnLines(lines, angles)) return setStatus("Both lines would move the same point: change which end of one of them stays.");
+    if (!lines.length) return say("The two lines already have the same angle.");
+    if (!G.turnLines(lines, angles)) return say("Both lines would move the same point: change which end of one of them stays.");
   } else if (a === "apply-ref" && reference && sel.handle) {
     const n = nodeAt(sel.handle);
     G.moveHandle(n, sel.handle.which, G.rotateTo(n, n[sel.handle.which] as G.Pt, reference.angle));
@@ -3247,6 +3256,7 @@ $("filters").addEventListener("click", (e) => {
   if (!b) return;
   filter = b.dataset.f as string;
   renderGrid();
+  renderChrome();
 });
 $("grid").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>(".cell");
@@ -3288,7 +3298,7 @@ $("set").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
   const k = b?.dataset.step;
   if (!k || k === key) return;
-  if (locks[k]) return setStatus(lockedSay(String.fromCodePoint(Number.parseInt(k, 16))));
+  if (locks[k]) return say(lockedSay(String.fromCodePoint(Number.parseInt(k, 16))));
   openGlyph(k, true);
 });
 $("tool-select").addEventListener("click", () => setTool("select"));

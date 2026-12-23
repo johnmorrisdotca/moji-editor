@@ -245,12 +245,17 @@ export function readListFile(places: Places): ListFile {
 
 export const readList = (places: Places): Entry[] => readListFile(places).fonts;
 
-/** Write the local list in one step, so a reader never finds half of it. */
+/** Write a file in one step, so a reader never finds half of it. A link in its place is replaced, not written through. */
+function write(file: string, text: string) {
+  const making = `${file}.writing`;
+  rmSync(making, { force: true });
+  writeFileSync(making, text, { flag: "wx" });
+  renameSync(making, file);
+}
+
 export function writeListFile(places: Places, list: ListFile): void {
   mkdirSync(dirname(places.list), { recursive: true });
-  const making = `${places.list}.writing`;
-  writeFileSync(making, `${pretty({ ...(list.lookIn ? { lookIn: list.lookIn } : {}), fonts: list.fonts })}\n`);
-  renameSync(making, places.list);
+  write(places.list, `${pretty({ ...(list.lookIn ? { lookIn: list.lookIn } : {}), fonts: list.fonts })}\n`);
 }
 
 /** A name for the list from a folder's or an address's last part: small letters, digits and hyphens, not yet taken. */
@@ -583,7 +588,7 @@ export function writeGlyph(font: Font, places: Places, key: string, body: unknow
   mkdirSync(store.glyphs, { recursive: true });
   describeFolder(font, store);
   const file = join(store.glyphs, `${key}.json`);
-  writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);
+  write(file, `${JSON.stringify(body, null, 2)}\n`);
   return file;
 }
 
@@ -593,7 +598,7 @@ export function removeGlyph(font: Font, places: Places, key: string): string {
   const file = join(store.glyphs, `${key}.json`);
   if (store.kind === "overlay" && existsSync(join(font.folder, "glyphs", `${key}.json`))) {
     mkdirSync(store.glyphs, { recursive: true });
-    writeFileSync(file, "null\n");
+    write(file, "null\n");
   } else rmSync(file, { force: true });
   return file;
 }
@@ -601,7 +606,7 @@ export function removeGlyph(font: Font, places: Places, key: string): string {
 /** A folder the editor has just made in a font's repository says what the font is, so the next person needs no list entry. */
 function describeFolder(font: Font, store: Store) {
   const file = join(store.dir, "font.json");
-  if (store.kind === "folder" && !existsSync(file)) writeFileSync(file, `${pretty(fontJsonOf(font))}\n`);
+  if (store.kind === "folder" && !existsSync(file)) write(file, `${pretty(fontJsonOf(font))}\n`);
 }
 
 export function cleanGuides(raw: unknown): OwnGuide[] {
@@ -642,7 +647,7 @@ export function writeGuides(font: Font, places: Places, body: unknown): OwnGuide
   const store = storeOf(font, places);
   mkdirSync(store.dir, { recursive: true });
   describeFolder(font, store);
-  writeFileSync(join(store.dir, "guides.json"), `${pretty({ format: "moji-editor/guides/1", guides })}\n`);
+  write(join(store.dir, "guides.json"), `${pretty({ format: "moji-editor/guides/1", guides })}\n`);
   return guides;
 }
 
@@ -715,7 +720,7 @@ export function writeSettings(font: Font, places: Places, body: unknown): void {
     store.kind === "folder"
       ? ((readJson(file, CAPS.fontJson) as FontJson | undefined) ?? fontJsonOf(font))
       : cleanFontJson(readJson(file, CAPS.fontJson) ?? {}).font;
-  writeFileSync(file, `${pretty({ ...now, ...next })}\n`);
+  write(file, `${pretty({ ...now, ...next })}\n`);
 }
 
 /**

@@ -256,12 +256,22 @@ main {
   cursor: grab;
 }
 #glyph-title,
+#notice,
 #readout,
 #status {
   padding: 2px 6px;
   background: rgb(248 245 235 / 0.85);
   border-radius: 4px;
   pointer-events: none;
+}
+#notice {
+  position: absolute;
+  bottom: 34px;
+  left: 40px;
+  max-width: calc(100% - 50px);
+}
+#notice:empty {
+  display: none;
 }
 #glyph-title {
   position: absolute;
@@ -365,7 +375,7 @@ main {
   position: absolute;
   left: 40px;
   right: 10px;
-  bottom: 34px;
+  bottom: 62px;
   width: fit-content;
   display: flex;
   flex-wrap: wrap;
@@ -1059,6 +1069,9 @@ dialog {
     flex-wrap: wrap;
     row-gap: 4px;
   }
+  #notice {
+    bottom: 52px;
+  }
   #foot {
     flex-direction: column;
     align-items: flex-start;
@@ -1075,7 +1088,7 @@ dialog {
   }
   #versus,
   #moved {
-    bottom: 58px;
+    bottom: 96px;
   }
   #preview-text {
     width: 110px;
