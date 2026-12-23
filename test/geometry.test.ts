@@ -1,0 +1,269 @@
+import { describe, expect, it } from "vitest";
+import {
+  type Contour,
+  cloneContours,
+  deleteNode,
+  insertNode,
+  invertMatrix,
+  lineAngle,
+  moveHandle,
+  moveNode,
+  type Node,
+  nearestOnContours,
+  parsePath,
+  pointOnSegment,
+  reverseContour,
+  rotateTo,
+  roundContours,
+  segmentCount,
+  segmentToCurve,
+  segmentToLine,
+  serialisePath,
+  setLength,
+  setSmooth,
+  strokeBounds,
+  transformContours,
+} from "../src/geometry.ts";
+
+const R = "M75 700 V75 H401 C639 75 639 381 401 381 H219 M394 382 L652 755";
+const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
+const first = (d: string) => parsePath(d)[0] as Contour;
+const node = (c: Contour, i: number) => c.nodes[i] as Node;
+
+describe("parsePath and serialisePath", () => {
+  it("writes the font script's own strings back unchanged", () => {
+    for (const d of [
+      R,
+      AMP,
+      "M75 0 V470 Q75 625 236 625 H563",
+      "M376 68 C-26 68 -26 632 376 632 C778 632 778 68 376 68 Z",
+      "M0 75 H658 M329 75 V700",
+      "M101 91 H484 Q654 91 654 260 V607 H270 Q101 607 101 438 Z",
+    ])
+      expect(serialisePath(parsePath(d))).toBe(d);
+  });
+
+  it("reads subpaths, lines and curves", () => {
+    const c = parsePath(R);
+    expect(c).toHaveLength(2);
+    expect(c[0]?.nodes).toHaveLength(5);
+    expect(c[0]?.closed).toBe(false);
+    expect(node(c[0] as Contour, 2).out).toEqual({ x: 639, y: 75 });
+    expect(node(c[0] as Contour, 3).in).toEqual({ x: 639, y: 381 });
+    expect(node(c[0] as Contour, 1).out).toBeNull();
+  });
+
+  it("reads relative commands, S, T and numbers written without spaces", () => {
+    expect(serialisePath(parsePath("m10 10 l10 0 v10 h-10 z"))).toBe("M10 10 H20 V20 H10 Z");
+    expect(serialisePath(parsePath("M0 0C0 10 10 20 20 20S40 10 40 0"))).toBe("M0 0 C0 10 10 20 20 20 C30 20 40 10 40 0");
+    expect(serialisePath(parsePath("M0 0Q10 10 20 0T40 0"))).toBe("M0 0 Q10 10 20 0 Q30 -10 40 0");
+    expect(serialisePath(parsePath("M36 -58 282 549C327 662 462 662 507 549L753-58"))).toBe(
+      "M36 -58 L282 549 C327 662 462 662 507 549 L753 -58",
+    );
+    expect(serialisePath(parsePath("M1.5.5L-2-3"))).toBe("M1.5 0.5 L-2 -3");
+  });
+
+  it("reads the circle the font script builds from relative curves", () => {
+    const c = first("M37 152 c0 -60.75 49.25 -110 110 -110 s110 49.25 110 110 s-49.25 110 -110 110 s-110 -49.25 -110 -110Z");
+    expect(c.closed).toBe(true);
+    expect(c.nodes).toHaveLength(4);
+    expect(c.nodes.every((n) => n.smooth)).toBe(true);
+  });
+
+  it("marks a point smooth only when its handles are in one line", () => {
+    const c = first("M0 0 C0 50 50 100 100 100 C150 100 200 50 200 0 C200 -50 260 -50 300 0");
+    expect(node(c, 1).smooth).toBe(true);
+    expect(node(c, 2).smooth).toBe(true);
+    expect(node(first("M0 0 C0 50 50 100 100 100 C100 50 200 50 200 0"), 1).smooth).toBe(false);
+  });
+
+  it("refuses arcs and text that is not a path", () => {
+    expect(() => parsePath("M0 0 A5 5 0 0 1 10 10")).toThrow(/Arc/);
+    expect(() => parsePath("hello")).toThrow();
+    expect(() => parsePath("10 10 L20 20")).toThrow(/start with M/);
+    expect(() => parsePath("M0 0 L10")).toThrow(/Not enough/);
+  });
+
+  it("keeps a moved curve as a cubic with at most two decimals", () => {
+    const c = first("M75 0 V470 Q75 625 236 625 H563");
+    moveNode(node(c, 1), 10, 0);
+    expect(serialisePath([c])).toBe("M75 0 L85 470 C85 573.33 128.67 625 236 625 H563");
+  });
+});
+
+describe("point edits", () => {
+  it("moves a point with its handles", () => {
+    const c = first(R);
+    moveNode(node(c, 2), 5, -5);
+    expect(node(c, 2)).toMatchObject({ x: 406, y: 70, out: { x: 644, y: 70 } });
+  });
+
+  it("turns the opposite handle of a smooth point and keeps its length", () => {
+    const c = first("M0 0 C0 50 50 100 100 100 C150 100 200 50 200 0");
+    const n = node(c, 1);
+    moveHandle(n, "out", { x: 100, y: 160 });
+    expect(n.in?.x).toBeCloseTo(100);
+    expect(n.in?.y).toBeCloseTo(50);
+    n.smooth = false;
+    moveHandle(n, "out", { x: 160, y: 100 });
+    expect(n.in?.y).toBeCloseTo(50);
+  });
+
+  it("makes a corner smooth by adding handles along its neighbours", () => {
+    const c = first("M0 0 L100 100 L200 0");
+    setSmooth(c, 1, true);
+    const n = node(c, 1);
+    expect(n.smooth).toBe(true);
+    expect(n.in?.y).toBeCloseTo(100);
+    expect(n.out?.y).toBeCloseTo(100);
+    expect(n.in?.x).toBeLessThan(100);
+    expect(n.out?.x).toBeGreaterThan(100);
+    setSmooth(c, 1, false);
+    expect(n.smooth).toBe(false);
+    expect(n.in).not.toBeNull();
+  });
+
+  it("gives an end point one handle only", () => {
+    const c = first("M0 0 L100 100 L200 0");
+    setSmooth(c, 0, true);
+    expect(node(c, 0).in).toBeNull();
+    expect(node(c, 0).out).not.toBeNull();
+    expect(node(c, 0).smooth).toBe(false);
+  });
+
+  it("adds a point on a curve without changing the curve", () => {
+    const c = first(AMP);
+    const before = cloneContours([c])[0] as Contour;
+    const probe = pointOnSegment(node(before, 1), node(before, 2), 0.25);
+    const i = insertNode(c, 1, 0.5);
+    expect(i).toBe(2);
+    expect(c.nodes).toHaveLength(5);
+    const again = pointOnSegment(node(c, 1), node(c, 2), 0.5);
+    expect(again.x).toBeCloseTo(probe.x, 6);
+    expect(again.y).toBeCloseTo(probe.y, 6);
+    expect(node(c, 2).smooth).toBe(true);
+  });
+
+  it("adds a point on a line and on the closing segment", () => {
+    const c = first("M0 0 H100 V100 Z");
+    expect(segmentCount(c)).toBe(3);
+    expect(insertNode(c, 2, 0.5)).toBe(3);
+    expect(node(c, 3)).toMatchObject({ x: 50, y: 50, in: null, out: null });
+    expect(serialisePath([c])).toBe("M0 0 H100 V100 L50 50 Z");
+  });
+
+  it("deletes a point and joins its neighbours", () => {
+    const c = first(R);
+    deleteNode(c, 1);
+    expect(serialisePath([c])).toBe("M75 700 L401 75 C639 75 639 381 401 381 H219");
+    const o = first("M376 68 C-26 68 -26 632 376 632 C778 632 778 68 376 68 Z");
+    deleteNode(o, 1);
+    expect(o.closed).toBe(false);
+  });
+
+  it("turns a segment straight or curved", () => {
+    const c = first(R);
+    segmentToLine(c, 2);
+    expect(serialisePath([c])).toBe("M75 700 V75 H401 V381 H219");
+    segmentToCurve(c, 2);
+    expect(node(c, 2).out).toEqual({ x: 401, y: 177 });
+    expect(node(c, 3).in).toEqual({ x: 401, y: 279 });
+  });
+
+  it("reverses a contour", () => {
+    const c = first("M75 0 V470 Q75 625 236 625 H563");
+    reverseContour(c);
+    expect(serialisePath([c])).toBe("M563 625 H236 Q75 625 75 470 V0");
+  });
+
+  it("rounds every coordinate to whole units", () => {
+    const c = parsePath("M0.4 0.6 C10.2 10.7 20.5 20.4 30.1 30.9");
+    roundContours(c);
+    expect(serialisePath(c)).toBe("M0 1 C10 11 21 20 30 31");
+  });
+
+  it("finds the nearest place on a path", () => {
+    const hit = nearestOnContours(parsePath(R), { x: 500, y: 560 });
+    expect(hit?.contour).toBe(1);
+    expect(hit?.segment).toBe(0);
+    expect(hit?.dist).toBeLessThan(15);
+    const onCurve = nearestOnContours(parsePath(R), { x: 580, y: 228 });
+    expect(onCurve).toMatchObject({ contour: 0, segment: 2 });
+    expect(onCurve?.t).toBeCloseTo(0.5, 1);
+    expect(nearestOnContours([], { x: 0, y: 0 })).toBeNull();
+  });
+});
+
+describe("angles", () => {
+  it("measures a line as seen on screen, 0 to 180", () => {
+    expect(lineAngle({ x: 0, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(0);
+    expect(lineAngle({ x: 0, y: 700 }, { x: 0, y: 0 })).toBeCloseTo(90);
+    expect(lineAngle({ x: 0, y: 0 }, { x: 0, y: 700 })).toBeCloseTo(90);
+    expect(lineAngle({ x: 0, y: 100 }, { x: 100, y: 0 })).toBeCloseTo(45);
+    expect(lineAngle({ x: 100, y: 0 }, { x: 0, y: 100 })).toBeCloseTo(45);
+    expect(lineAngle({ x: 0, y: 0 }, { x: 100, y: 100 })).toBeCloseTo(135);
+    expect(lineAngle({ x: 100, y: 0 }, { x: 0, y: 0 })).toBeCloseTo(0);
+  });
+
+  it("gives R's leg and K's leg the angles the letters are drawn at", () => {
+    expect(lineAngle({ x: 394, y: 382 }, { x: 652, y: 755 })).toBeCloseTo(124.67, 1);
+    expect(lineAngle({ x: 268, y: 471 }, { x: 657, y: 809 })).toBeCloseTo(139.01, 1);
+  });
+
+  it("turns a line to an angle without flipping it or changing its length", () => {
+    const leg = rotateTo({ x: 394, y: 382 }, { x: 652, y: 755 }, 120);
+    expect(lineAngle({ x: 394, y: 382 }, leg)).toBeCloseTo(120);
+    expect(Math.hypot(leg.x - 394, leg.y - 382)).toBeCloseTo(Math.hypot(258, 373));
+    expect(leg.y).toBeGreaterThan(382);
+    const up = rotateTo({ x: 0, y: 0 }, { x: 10, y: -100 }, 90);
+    expect(up.x).toBeCloseTo(0);
+    expect(up.y).toBeLessThan(0);
+    const down = rotateTo({ x: 0, y: 0 }, { x: 10, y: 100 }, 90);
+    expect(down.y).toBeGreaterThan(0);
+    const level = rotateTo({ x: 0, y: 0 }, { x: -100, y: 5 }, 0);
+    expect(level.x).toBeCloseTo(-Math.hypot(100, 5));
+  });
+
+  it("sets a length along the same direction", () => {
+    expect(setLength({ x: 0, y: 0 }, { x: 30, y: 40 }, 100)).toEqual({ x: 60, y: 80 });
+  });
+});
+
+describe("strokeBounds", () => {
+  const close = (d: string, width: number, trim: [number, number] | null, want: number[]) => {
+    const b = strokeBounds(parsePath(d), width, trim);
+    expect(b?.x0).toBeCloseTo(want[0] as number, 0);
+    expect(b?.y0).toBeCloseTo(want[1] as number, 0);
+    expect(b?.x1).toBeCloseTo(want[2] as number, 0);
+    expect(b?.y1).toBeCloseTo(want[3] as number, 0);
+  };
+
+  it("matches the boxes the font's own build measures", () => {
+    close(AMP, 105, null, [-6.61, -3.5, 738.3, 702.5]);
+    close(AMP, 130, null, [-19.12, -16.0, 745.75, 715.0]);
+    close("M36 758 L282 151 C327 38 462 38 507 151 L753 758", 150, [-70, 700], [-21.42, -8.75, 810.42, 700]);
+    close(R, 150, [-50, 700], [0, 0, 705.15, 700]);
+    close("M44 82 H596 C752 82 696 310 452 354 M318 229 V343 Q318 582 85 651", 126, null, [44, 19, 746.33, 711.41]);
+  });
+
+  it("measures a filled shape by its outline and nothing by nothing", () => {
+    close("M0 0 H100 V50 H0 Z", 0, null, [0, 0, 100, 50]);
+    expect(strokeBounds([], 100)).toBeNull();
+  });
+
+  it("covers the round join at a corner but not past a butt end", () => {
+    close("M0 0 H100 V100", 20, null, [0, -10, 110, 100]);
+  });
+});
+
+describe("matrices", () => {
+  it("maps a flipped glyph back to the line it came from", () => {
+    const m: [number, number, number, number, number, number] = [1, 0, 0, -1, 0, 700];
+    const arch = parsePath("M36 758 L282 151 C327 38 462 38 507 151 L753 758");
+    const v = transformContours(arch, m);
+    expect(serialisePath(v)).toBe("M36 -58 L282 549 C327 662 462 662 507 549 L753 -58");
+    expect(serialisePath(transformContours(v, invertMatrix(m)))).toBe(serialisePath(arch));
+    const scaled: [number, number, number, number, number, number] = [1.055, 0, 0, 0.5, 10, -20];
+    expect(serialisePath(transformContours(transformContours(arch, scaled), invertMatrix(scaled)))).toBe(serialisePath(arch));
+  });
+});
