@@ -12,7 +12,13 @@ type FontSummary = {
   readOnly: boolean;
   git: string;
 };
-type FontsNow = { list: string; found: boolean; lookIn: string; fonts: FontSummary[] };
+type FontsNow = {
+  list: string;
+  found: boolean;
+  lookIn: string;
+  clones: { where: string; megabytes: number; seconds: number };
+  fonts: FontSummary[];
+};
 type FoundFont = { path: string; name: string; weights: string[]; hasFolder: boolean; listed: string | null };
 type FontDetail = {
   id: string;
@@ -28,6 +34,7 @@ type FontDetail = {
   ghosts: string;
   ghostInk: G.InkAlign;
   licence: string;
+  git: string;
   store: Store;
   problems: string[];
   script: { name: string; allowed: boolean } | null;
@@ -291,12 +298,12 @@ function renderKept() {
       ? `${s.made ? "Kept" : "Will be kept"} in the font's own folder: ${s.where}${s.made ? "" : " (made on the first save)"}`
       : s.kind === "legacy"
         ? `Kept in this editor: ${s.where}. The font's repository has no moji-editor folder yet.`
-        : `This font is read-only here. Your changes are kept in this editor: ${s.where}`;
+        : `This font is ${font.git ? `a copy of ${font.git} and is only read` : "read-only here"}. Your changes are kept in this editor: ${s.where}`;
   const lines =
     font.mode === "skeleton"
       ? `Centre lines from ${font.lines}.`
       : font.script && !font.script.allowed
-        ? `Outlines from the font file. The font names a script (${font.script.name}); it is not run unless your font list allows it.`
+        ? `Outlines from the font file. The font names a script (${font.script.name}); ${font.git ? "a script is never run for a font copied from a git address" : "it is not run unless your font list allows it"}.`
         : "Outlines from the font file.";
   const rows = [where, lines, ...(font.licence ? [`Licence: ${font.licence}`] : []), ...font.problems.map((p) => `Problem: ${p}`)];
   $("kept").innerHTML = rows.map((r) => `<div${r.startsWith("Problem") ? ' class="warn"' : ""}>${esc(r)}</div>`).join("");
@@ -2777,7 +2784,7 @@ new ResizeObserver(() => {
   renderCanvas();
 }).observe(svg);
 
-let listNow: FontsNow = { list: "", found: false, lookIn: "", fonts: [] };
+let listNow: FontsNow = { list: "", found: false, lookIn: "", clones: { where: "", megabytes: 0, seconds: 0 }, fonts: [] };
 let way = "look";
 let oneFound: FoundFont | null = null;
 
@@ -2869,7 +2876,7 @@ function renderListed() {
     ? listNow.fonts
         .map(
           (f) =>
-            `<div class="line"><span></span><span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span>${f.weights.length ? esc(f.weights.join(", ")) : f.there ? "no font file" : "folder not found"}</span><span title="The font: ${esc(f.where)}&#10;Work on it is kept in: ${esc(f.kept)}">${esc(f.where)}${f.readOnly ? ` · read-only, work kept in ${esc(f.kept)}` : ""}</span><button type="button" data-remove="${f.id}">Remove from list</button></div>`,
+            `<div class="line"><span></span><span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span>${f.weights.length ? esc(f.weights.join(", ")) : f.there ? "no font file" : "folder not found"}</span><span title="The font: ${esc(f.where)}&#10;Work on it is kept in: ${esc(f.kept)}${f.git ? `&#10;Copied from: ${esc(f.git)}` : ""}">${esc(f.where)}${f.git ? ` · copied from ${esc(f.git)}` : ""}${f.readOnly ? ` · read-only, work kept in ${esc(f.kept)}` : ""}</span><button type="button" data-remove="${f.id}">Remove from list</button></div>`,
         )
         .join("")
     : '<p class="hint">No font is in the list yet.</p>';
@@ -2883,6 +2890,26 @@ function showWay(next: string) {
     $(`way-${b.dataset.way}`).hidden = b.dataset.way !== way;
   }
   if (way === "list") renderListed();
+  if (way === "git")
+    $("git-note").textContent =
+      `The https address of a public repository. Its newest state is copied into this editor's own folder (${listNow.clones.where}) and is only ever read there: nothing from the repository is run (no hooks, no submodules, no large-file downloads, no scripts it names), and your work on it is kept in this editor, not in the copy. Copying stops at ${listNow.clones.megabytes} MB or ${listNow.clones.seconds} seconds.`;
+}
+
+async function cloneFont() {
+  const url = $<HTMLInputElement>("git-url").value.trim();
+  $<HTMLButtonElement>("git-go").disabled = true;
+  saidAdd(`Copying… this stops by itself at ${listNow.clones.megabytes} MB or ${listNow.clones.seconds} seconds.`);
+  try {
+    const got = await call<{ added?: string; said?: string }>("POST", "/api/list/clone", { url });
+    if (!got.added) return saidAdd(got.said ?? "Nothing was copied.");
+    await readFonts();
+    const f = listNow.fonts.find((x) => x.id === got.added);
+    saidAdd(`Added: ${f?.name ?? got.added}, read-only, in ${f?.where}.`);
+    $<HTMLInputElement>("git-url").value = "";
+    if (!font && f?.weights.length) await selectFont(f.id);
+  } finally {
+    $<HTMLButtonElement>("git-go").disabled = false;
+  }
 }
 
 async function openAdd(first = "look") {
@@ -2935,6 +2962,10 @@ $("look-add").addEventListener("click", () =>
 $("look-all").addEventListener("click", () =>
   addFonts([...$("look-found").querySelectorAll<HTMLInputElement>("input:not(:disabled)")].map((b) => b.value)).catch(failedAdd),
 );
+$("git-go").addEventListener("click", () => cloneFont().catch(failedAdd));
+$("git-url").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !$<HTMLButtonElement>("git-go").disabled) cloneFont().catch(failedAdd);
+});
 $("one-check").addEventListener("click", () => checkOne().catch(failedAdd));
 $("one-path").addEventListener("keydown", (e) => {
   if (e.key === "Enter") checkOne().catch(failedAdd);

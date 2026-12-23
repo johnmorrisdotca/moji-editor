@@ -174,6 +174,7 @@ export function fontDetail(f: Font, places: Places) {
     ghosts: f.references,
     ghostInk: f.ghostInk,
     licence: f.licence,
+    git: f.git,
     store: storeNote(f, places),
     problems: f.problems,
     script: f.adapter ? { name: relative(f.root, f.adapter.script), allowed: f.adapter.allowed } : null,

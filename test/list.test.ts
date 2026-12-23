@@ -20,31 +20,11 @@ import {
   writeListFile,
 } from "../server/store.ts";
 
+import { fontBytes } from "./made-up-font.ts";
+
 let tmp = "";
 let parent = "";
 let places: Places;
-
-/** A made-up font file: one square, with the names and heights given. */
-function fontBytes(family: string, style: string, heights = { ascender: 800, descender: -200 }): Buffer {
-  const path = new opentype.Path();
-  path.moveTo(50, 0);
-  path.lineTo(50, 700);
-  path.lineTo(550, 700);
-  path.lineTo(550, 0);
-  path.close();
-  const font = new opentype.Font({
-    familyName: family,
-    styleName: style,
-    unitsPerEm: 1000,
-    ...heights,
-    glyphs: [
-      new opentype.Glyph({ name: ".notdef", advanceWidth: 500, path: new opentype.Path() }),
-      new opentype.Glyph({ name: "A", unicode: 65, advanceWidth: 600, path }),
-      new opentype.Glyph({ name: "x", unicode: 120, advanceWidth: 600, path }),
-    ],
-  });
-  return Buffer.from(font.toArrayBuffer());
-}
 
 function repo(name: string, files: Record<string, Buffer | string>) {
   for (const [rel, body] of Object.entries(files)) {
@@ -104,7 +84,7 @@ describe("what a font file says of itself", () => {
     expect(fontHeader(file)).toBeNull();
   });
 
-  it("names each weight by the file's own style, and by the file name when the file cannot be read", () => {
+  it("names each weight by the file's own style, and leaves out a file that does not read as a font", () => {
     const root = repo("mixed", {
       "fonts/Mixed-Regular.otf": fontBytes("Mixed", "Regular"),
       "fonts/Mixed-Bd.otf": fontBytes("Mixed", "Bold"),
@@ -113,7 +93,7 @@ describe("what a font file says of itself", () => {
     });
     const found = findFontFiles(root);
     expect(found.family).toBe("Mixed");
-    expect(found.weights).toEqual({ Bold: "fonts/Mixed-Bd.otf", Regular: "fonts/Mixed-Regular.otf", Thin: "dist/Mixed-Thin.ttf" });
+    expect(found.weights).toEqual({ Bold: "fonts/Mixed-Bd.otf", Regular: "fonts/Mixed-Regular.otf" });
     expect(found.guides.map((g) => g.label)).toContain("baseline");
   });
 });

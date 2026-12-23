@@ -23,6 +23,8 @@ import {
   writeSettings,
 } from "../server/store.ts";
 
+import { fontBytes } from "./made-up-font.ts";
+
 let tmp = "";
 let places: Places;
 let root = "";
@@ -157,10 +159,13 @@ describe("a font and where its work is kept", () => {
   });
 
   it("finds the font files itself when nothing names them", () => {
-    writeFileSync(join(root, "fonts", "Sample-Bold.otf"), "x");
-    expect(resolveFont({ id: "sample", path: root }, places).weights).toEqual({
-      Bold: join(root, "fonts", "Sample-Bold.otf"),
-      Regular: join(root, "fonts", "Sample-Regular.ttf"),
+    writeFileSync(join(root, "fonts", "Sample-Bold.otf"), fontBytes("Sample", "Bold"));
+    writeFileSync(join(root, "fonts", "Sample-Light.otf"), "not a font, so not a weight");
+    expect(resolveFont({ id: "sample", path: root }, places).weights).toEqual({ Bold: join(root, "fonts", "Sample-Bold.otf") });
+    writeFileSync(join(root, "fonts", "Sample-Regular.ttf"), fontBytes("Sample", "Regular"));
+    expect(resolveFont({ id: "sample", path: root }, places)).toMatchObject({
+      name: "Sample",
+      weights: { Bold: join(root, "fonts", "Sample-Bold.otf"), Regular: join(root, "fonts", "Sample-Regular.ttf") },
     });
   });
 

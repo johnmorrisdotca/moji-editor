@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
+import { CLONE_LIMITS, cloneFont } from "./clone.ts";
 import { fontDetail, fontPath, fontSummary, fonts, outlines, placesFromEnv, ROOT, refreshSkeleton, storeNote, tilde } from "./fonts.ts";
 import {
   addFolders,
@@ -65,6 +66,11 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
       list: tilde(places.list),
       found: existsSync(places.list),
       lookIn: readListFile(places).lookIn ?? "",
+      clones: {
+        where: tilde(join(places.data, "clones")),
+        megabytes: Math.round(CLONE_LIMITS.bytes / 1_000_000),
+        seconds: Math.round(CLONE_LIMITS.ms / 1000),
+      },
       fonts: all.map((f) => fontSummary(f, places)),
     });
   if (parts[0] === "list" && parts.length === 2) {
@@ -88,6 +94,7 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
       return json(res, { found, said: found ? "" : `${path}: no font files and no moji-editor/font.json were found there.` });
     }
     if (parts[1] === "add") return json(res, addFolders(places, body?.paths));
+    if (parts[1] === "clone") return json(res, await cloneFont(body?.url, places));
     return json(res, { error: "not found" }, 404);
   }
   const f = all.find((x) => x.id === parts[1]);

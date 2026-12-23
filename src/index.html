@@ -167,6 +167,7 @@
       <div class="group" id="add-ways" role="tablist" aria-label="Fonts">
         <button type="button" role="tab" id="way-tab-look" data-way="look" aria-controls="way-look">Look in a folder</button>
         <button type="button" role="tab" id="way-tab-one" data-way="one" aria-controls="way-one">One folder</button>
+        <button type="button" role="tab" id="way-tab-git" data-way="git" aria-controls="way-git">Git address</button>
         <button type="button" role="tab" id="way-tab-list" data-way="list" aria-controls="way-list">In the list</button>
       </div>
       <section role="tabpanel" id="way-look" aria-labelledby="way-tab-look">
@@ -190,6 +191,13 @@
         <div class="found" id="one-found"></div>
         <div class="row">
           <button type="button" id="one-add">Add this font</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-git" aria-labelledby="way-tab-git">
+        <p class="hint" id="git-note"></p>
+        <div class="row">
+          <input id="git-url" type="text" placeholder="https://github.com/someone/their-font" aria-label="The repository's https address" spellcheck="false" />
+          <button type="button" id="git-go">Copy and add</button>
         </div>
       </section>
       <section role="tabpanel" id="way-list" aria-labelledby="way-tab-list">

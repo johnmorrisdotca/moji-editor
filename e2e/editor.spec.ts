@@ -2210,6 +2210,7 @@ test("only the editor's own page can change anything, and no name from the page 
       ["POST", "/api/list/look"],
       ["POST", "/api/list/check"],
       ["POST", "/api/list/add"],
+      ["POST", "/api/list/clone"],
       ["DELETE", "/api/list/sample-lines"],
     ] as const)
       expect(await send(method, url, headers), `${method} ${url} ${JSON.stringify(headers)}`).toBe(403);
@@ -2324,7 +2325,7 @@ test("fonts come in through the page: look in a folder, pick, add; one folder; w
   const box = page.locator("#add");
   const said = page.locator("#add-said");
   await expect(box).toBeVisible();
-  await expect(page.locator("#add-ways button")).toHaveText(["Look in a folder", "One folder", "In the list"]);
+  await expect(page.locator("#add-ways button")).toHaveText(["Look in a folder", "One folder", "Git address", "In the list"]);
   await expect(page.locator("#add-ways button.on")).toHaveText("Look in a folder");
   await expect(page.locator("#look-path")).toHaveValue("");
   await expect(page.locator("#look-go")).toHaveText("Look");
@@ -2483,5 +2484,99 @@ test("with no font in the list the page opens on Add font, and the first font ad
   await expect(page.locator("#status")).toHaveText("No font file was found for any font in the list.");
   await expect(page.locator("#add-ways button.on")).toHaveText("In the list");
   await expect(page.locator("#list-found .line")).toContainText("folder not found");
+  expect(errors).toEqual([]);
+});
+
+test("a font comes in from a git address as a copy that is only read, and any address but https is refused", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const source = join(FIXTURE, "..", "git-source");
+  rmSync(source, { recursive: true, force: true });
+  mkdirSync(join(source, "fonts"), { recursive: true });
+  mkdirSync(join(source, "moji-editor"));
+  copyFileSync(join(root("sample-marks"), "fonts", "SampleMarks-Regular.otf"), join(source, "fonts", "SampleMarks-Regular.otf"));
+  writeFileSync(join(source, "moji-editor", "font.json"), JSON.stringify({ name: "Copied Marks", adapter: { script: "build.py" } }));
+  writeFileSync(join(source, "build.py"), "raise SystemExit('this must never run')\n");
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "a made-up font"],
+  ])
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd: source,
+      env: { PATH: process.env.PATH ?? "", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  const clones = join(DATA, "clones");
+  const copy = join(clones, "git-source");
+  const overlay = join(DATA, "overlay", "git-source");
+
+  await page.goto("/");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+  await page.getByRole("button", { name: "Add font…" }).click();
+  await expect(page.locator("#add-ways button")).toHaveText(["Look in a folder", "One folder", "Git address", "In the list"]);
+  const size = await page.locator("#add").boundingBox();
+  await page.getByRole("tab", { name: "Git address" }).click();
+  expect(await page.locator("#add").boundingBox()).toEqual(size);
+  const said = page.locator("#add-said");
+  await expect(page.locator("#git-note")).toContainText(`copied into this editor's own folder (${tilde(clones)})`);
+  await expect(page.locator("#git-note")).toContainText("nothing from the repository is run");
+  await expect(page.locator("#git-note")).toContainText("Copying stops at 300 MB or 120 seconds.");
+  for (const [typed, answer] of [
+    ["git@github.com:someone/their-font.git", "Only https:// addresses are copied: not ssh, git@, http, file or a folder's path."],
+    ["http://example.org/a/b.git", "Only https:// addresses are copied: not ssh, git@, http, file or a folder's path."],
+    [source, "Only https:// addresses are copied: not ssh, git@, http, file or a folder's path."],
+    ["--upload-pack=x", "That is not an address the editor copies from. It must be one https:// address with no spaces."],
+    ["https://name:secret@example.org/a/b.git", "Leave the name and the password out of the address. Only public repositories are copied."],
+  ] as const) {
+    await page.locator("#git-url").fill(typed);
+    await page.locator("#git-go").click();
+    await expect(said).toHaveText(answer);
+  }
+  expect(existsSync(clones)).toBe(false);
+
+  await page.locator("#git-url").fill(`file://${source}`);
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText(`Added: Copied Marks, read-only, in ${tilde(copy)}.`);
+  await expect(page.locator("#fonts button")).toContainText(["Copied Marks"]);
+  expect(JSON.parse(readFileSync(LIST, "utf8")).fonts.at(-1)).toEqual({ id: "git-source", path: tilde(copy), git: `file://${source}` });
+  const before = files(copy);
+  expect(Object.keys(before).filter((f) => !f.startsWith(".git/"))).toEqual([
+    "build.py",
+    "fonts/SampleMarks-Regular.otf",
+    "moji-editor/font.json",
+  ]);
+  await page.locator("#git-url").fill(`file://${source}`);
+  await page.locator("#git-go").click();
+  await expect(said).toHaveText("That repository is already in the list, as git-source.");
+
+  await page.getByRole("tab", { name: "In the list" }).click();
+  const row = page.locator("#list-found .line").last();
+  await expect(row).toContainText(`copied from file://${source}`);
+  await expect(row).toContainText(`read-only, work kept in ${tilde(overlay)}`);
+  await shot(page, "38-add-font-git-address.png");
+  await page.locator("#add-close").click();
+
+  await page.getByRole("button", { name: "Copied Marks" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Copied Marks Regular");
+  const kept = page.locator("#kept");
+  await expect(kept).toContainText(
+    `This font is a copy of file://${source} and is only read. Your changes are kept in this editor: ${tilde(overlay)}`,
+  );
+  await expect(kept).toContainText("The font names a script (build.py); a script is never run for a font copied from a git address.");
+  await tab(page, "Guides");
+  await page.locator("#guide-new").fill("123");
+  await page.getByRole("button", { name: "Add level" }).click();
+  await expect(page.locator("#guide-list button")).toHaveText(["level 123 · all glyphs"]);
+  await expect.poll(() => existsSync(join(overlay, "guides.json"))).toBe(true);
+  expect(files(copy)).toEqual(before);
+
+  await page.getByRole("button", { name: "Add font…" }).click();
+  await page.getByRole("tab", { name: "In the list" }).click();
+  await row.getByRole("button", { name: "Remove from list" }).click();
+  await expect(page.locator("#ask-text")).toContainText(`No file is deleted: the font stays in ${tilde(copy)}`);
+  await page.locator("#ask").getByRole("button", { name: "Remove from list" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+  expect(files(copy)).toEqual(before);
+  expect(existsSync(join(overlay, "guides.json"))).toBe(true);
   expect(errors).toEqual([]);
 });

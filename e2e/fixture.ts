@@ -19,7 +19,8 @@ export const EDITS = resolve("test-results/edits");
 export const DATA = resolve("test-results/data");
 export const LIST = join(FIXTURE, "fonts.local.json");
 export const OUTSIDE = resolve("test-results/outside");
-export const ENV = { MOJI_FONTS_LIST: LIST, MOJI_DATA_DIR: DATA, MOJI_EDITS_DIR: EDITS };
+/** MOJI_TEST_FILE_CLONES lets the test server copy a repository over file://, which the editor otherwise refuses. */
+export const ENV = { MOJI_FONTS_LIST: LIST, MOJI_DATA_DIR: DATA, MOJI_EDITS_DIR: EDITS, MOJI_TEST_FILE_CLONES: "1" };
 export const root = (id: string) => join(FIXTURE, id);
 export const folder = (id: string) => join(root(id), "moji-editor");
 export const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";

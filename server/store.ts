@@ -298,8 +298,8 @@ export function fontHeader(file: string): { family: string; style: string; guide
 const FONT_DIRS = ["", "fonts", "fonts/ttf", "fonts/otf", "dist", "build"];
 
 /**
- * The font files of a repository that has no font.json to name them: each weight is what the file calls its style
- * (or what follows the last hyphen of its name), and the family is the first file's. Links out of the repository are left.
+ * The font files of a repository that has no font.json to name them: each weight is what the file calls its style,
+ * and the family is the first file's. A file that does not read as a font, and a link out of the repository, are left.
  */
 export function findFontFiles(root: string): { family: string; weights: Record<string, string>; guides: FontGuide[] } {
   const weights: Record<string, string> = {};
@@ -311,10 +311,9 @@ export function findFontFiles(root: string): { family: string; weights: Record<s
     for (const name of readdirSync(full).sort()) {
       if (!/\.(ttf|otf)$/i.test(name) || Object.keys(weights).length >= 20 || !inside(root, join(dir, name))) continue;
       const said = fontHeader(join(full, name));
-      const stem = name.replace(/\.[^.]+$/, "");
-      const style = said?.style ?? (stem.includes("-") ? stem.slice(stem.lastIndexOf("-") + 1) : "Regular");
-      const weight = style.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) || "Regular";
-      if (!family && said) [family, guides] = [said.family, said.guides];
+      if (!said) continue;
+      const weight = said.style.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) || "Regular";
+      if (!family) [family, guides] = [said.family, said.guides];
       if (!weights[weight]) weights[weight] = join(dir, name);
     }
   }
