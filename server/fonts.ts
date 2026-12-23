@@ -4,17 +4,23 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import opentype from "opentype.js";
-import { type Font, type Places, readCentreLines, readList, resolveFont, storeOf } from "./store.ts";
+import { type Font, type Places, readCentreLines, readList, resolveFont, storeOf, tilde } from "./store.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Where this run keeps the list of fonts, its own data and the edits of before. Each can be set from outside. */
-export function placesFromEnv(): Places {
-  const place = (set: string | undefined, own: string) => resolve(set ? set.replace(/^~(?=\/)/, homedir()) : join(ROOT, own));
+/**
+ * Where this run keeps the list of fonts, its own data and the edits of before. Each can be set from outside. With
+ * nothing set, the list is the fonts.local.json beside the editor when there is one, and otherwise a file in the
+ * person's own settings folder, so a first run needs no setting up: the list is made when the first font is added.
+ */
+export function placesFromEnv(env: Record<string, string | undefined> = process.env, editor = ROOT): Places {
+  const place = (set: string | undefined, own: string) => resolve(set ? set.replace(/^~(?=\/)/, homedir()) : join(editor, own));
+  const beside = join(editor, "fonts.local.json");
+  const config = join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "moji-editor", "fonts.json");
   return {
-    list: place(process.env.MOJI_FONTS_LIST, "fonts.local.json"),
-    data: place(process.env.MOJI_DATA_DIR, "data"),
-    edits: place(process.env.MOJI_EDITS_DIR, "edits"),
+    list: env.MOJI_FONTS_LIST ? place(env.MOJI_FONTS_LIST, "") : existsSync(beside) ? beside : config,
+    data: place(env.MOJI_DATA_DIR, "data"),
+    edits: place(env.MOJI_EDITS_DIR, "edits"),
   };
 }
 
@@ -25,8 +31,8 @@ type Loaded = { font: opentype.Font; keyOfCp: Map<number, string>; cpOfKey: Map<
 
 const hex = (cp: number) => cp.toString(16).toUpperCase().padStart(4, "0");
 const num = (v: number) => String(Math.round(v * 100) / 100);
-/** A path as a person would write it: with ~ for the home folder. */
-export const tilde = (p: string) => (p === homedir() || p.startsWith(homedir() + sep) ? `~${p.slice(homedir().length)}` : p);
+
+export { tilde };
 
 const loaded = new Map<string, Loaded>();
 
@@ -138,7 +144,17 @@ export function centreLinesInto(f: Font, places: Places, dir: string): string | 
 const weightsOf = (f: Font) => Object.keys(f.weights).filter((w) => existsSync(f.weights[w] as string));
 
 export function fontSummary(f: Font, places: Places) {
-  return { id: f.id, name: f.name, weights: weightsOf(f), mode: centreLines(f, places) ? "skeleton" : "outline" };
+  return {
+    id: f.id,
+    name: f.name,
+    weights: weightsOf(f),
+    mode: centreLines(f, places) ? "skeleton" : "outline",
+    where: tilde(f.root),
+    there: existsSync(f.root),
+    kept: tilde(storeOf(f, places).dir),
+    readOnly: f.readOnly,
+    git: f.git,
+  };
 }
 
 export function fontDetail(f: Font, places: Places) {

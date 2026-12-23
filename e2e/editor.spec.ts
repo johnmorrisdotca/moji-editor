@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { tilde } from "../server/fonts.ts";
@@ -17,7 +17,7 @@ import {
   transformContours,
 } from "../src/geometry.ts";
 import { boldFit, docBounds, docFromEdit, docFromGlyph, type GlyphData } from "../src/model.ts";
-import { AMP, DATA, EDITS, ENV, FIXTURE, folder, resetFixture, root } from "./fixture.ts";
+import { AMP, DATA, EDITS, ENV, FIXTURE, folder, LIST, OUTSIDE, resetFixture, root } from "./fixture.ts";
 
 /** Where the lines font's saved glyphs are kept: in the moji-editor folder of its own repository. */
 const KEPT = join(folder("sample-lines"), "glyphs");
@@ -71,11 +71,20 @@ const files = (dir: string): Record<string, string> =>
   existsSync(dir)
     ? Object.fromEntries(
         readdirSync(dir, { recursive: true, withFileTypes: true })
-          .filter((e) => !e.isDirectory())
+          .filter((e) => e.isFile())
           .map((e) => [relative(dir, join(e.parentPath, e.name)), readFileSync(join(e.parentPath, e.name)).toString("base64")])
           .sort(([a], [b]) => (a as string).localeCompare(b as string)),
       )
     : {};
+
+/** The guides a font with no font.json is given from its own heights: ascender, cap height, x-height, baseline, descender. */
+const heights = (ascender: number, xHeight: number, baseline: number, descender: number) => [
+  { y: ascender, label: "ascender" },
+  { y: 0, label: "cap height" },
+  { y: xHeight, label: "x-height" },
+  { y: baseline, label: "baseline" },
+  { y: descender, label: "descender" },
+];
 
 /** Show one part of the side bar: Selection, Glyph, Versions, Ghosts or Guides. */
 const tab = (page: Page, name: string) => page.locator("#tabs").getByRole("tab", { name }).click();
@@ -1971,11 +1980,19 @@ test("the page says where a font's work is kept, and a font with no folder gets 
   const list = await (await page.request.get("/api/fonts")).json();
   expect(list.found).toBe(true);
   expect(list.list).toBe(tilde(ENV.MOJI_FONTS_LIST));
+  const where = (id: string, kept = folder(id)) => ({ where: tilde(root(id)), there: true, kept: tilde(kept), git: "" });
   expect(list.fonts).toEqual([
-    { id: "sample-lines", name: "Sample Lines", weights: ["Regular", "Bold"], mode: "skeleton" },
-    { id: "sample-outline", name: "Sample Outline", weights: ["Regular"], mode: "outline" },
-    { id: "sample-marks", name: "Sample Marks", weights: ["Regular"], mode: "outline" },
-    { id: "sample-shared", name: "Sample Shared", weights: ["Regular", "Bold"], mode: "skeleton" },
+    { id: "sample-lines", name: "Sample Lines", weights: ["Regular", "Bold"], mode: "skeleton", readOnly: false, ...where("sample-lines") },
+    { id: "sample-outline", name: "Sample Outline", weights: ["Regular"], mode: "outline", readOnly: false, ...where("sample-outline") },
+    { id: "sample-marks", name: "Sample Marks", weights: ["Regular"], mode: "outline", readOnly: false, ...where("sample-marks") },
+    {
+      id: "sample-shared",
+      name: "Sample Shared",
+      weights: ["Regular", "Bold"],
+      mode: "skeleton",
+      readOnly: true,
+      ...where("sample-shared", join(DATA, "overlay", "sample-shared")),
+    },
   ]);
 
   await page.getByRole("button", { name: "Sample Outline" }).click();
@@ -2001,6 +2018,7 @@ test("the page says where a font's work is kept, and a font with no folder gets 
     format: "moji-editor/font/1",
     name: "Sample Outline",
     weights: { Regular: "fonts/SampleOutline-Regular.otf" },
+    guides: heights(-100, 300, 700, 900),
     preview: "",
     references: "",
   });
@@ -2087,6 +2105,7 @@ test("work kept in the editor's edits folder stays there until the font's own fo
     format: "moji-editor/font/1",
     name: "Sample Marks",
     weights: { Regular: "fonts/SampleMarks-Regular.otf" },
+    guides: heights(-105, 295, 695, 895),
     preview: "",
     references: "",
   });
@@ -2188,6 +2207,10 @@ test("only the editor's own page can change anything, and no name from the page 
       ["PUT", "/api/guides/sample-lines"],
       ["PUT", "/api/settings/sample-lines"],
       ["POST", "/api/fonts"],
+      ["POST", "/api/list/look"],
+      ["POST", "/api/list/check"],
+      ["POST", "/api/list/add"],
+      ["DELETE", "/api/list/sample-lines"],
     ] as const)
       expect(await send(method, url, headers), `${method} ${url} ${JSON.stringify(headers)}`).toBe(403);
   }
@@ -2252,9 +2275,7 @@ test("only the editor's own page can change anything, and no name from the page 
   expect(Object.keys(files(KEPT))).toEqual(["0041-Regular.json"]);
 });
 
-test("with no list of fonts the page says where to put one, and guides kept in the browser by an earlier version move to the font", async ({
-  page,
-}) => {
+test("guides kept in the browser by an earlier version move to the font", async ({ page }) => {
   await page.goto("/#sample-marks/Regular/E000");
   await expect(page.locator("#glyph-title")).toContainText("U+E000");
   await expect(page.locator("#guide-list button")).toHaveCount(0);
@@ -2278,11 +2299,189 @@ test("with no list of fonts the page says where to put one, and guides kept in t
   expect(await page.evaluate(() => localStorage.getItem("moji-guides-sample-marks"))).toBeNull();
   await page.reload();
   await expect(page.locator("#guide-list button")).toHaveText(["level 222 · all glyphs · locked"]);
+});
 
-  await page.route("**/api/fonts", (r) => r.fulfill({ json: { list: "~/moji-editor/fonts.local.json", found: false, fonts: [] } }));
+test("fonts come in through the page: look in a folder, pick, add; one folder; where each is kept; out of the list with no file deleted", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const list = () => JSON.parse(readFileSync(LIST, "utf8"));
+  const repos = () => {
+    const all = { ...files(FIXTURE), ...files(OUTSIDE) };
+    delete all["fonts.local.json"];
+    return all;
+  };
+  writeFileSync(LIST, JSON.stringify({ fonts: [{ id: "sample-lines", path: root("sample-lines") }] }));
+  const before = repos();
   await page.goto("/");
-  await page.reload();
-  await expect(page.locator("#status")).toHaveText(
-    "No list of fonts yet: copy fonts.example.json to ~/moji-editor/fonts.local.json and put your font's folder in it",
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+  const fonts = page.locator("#fonts button");
+  await expect(fonts).toHaveText(["Sample Lines", "Add font…"]);
+  const canvas = await page.locator("#canvas").boundingBox();
+
+  await page.getByRole("button", { name: "Add font…" }).click();
+  const box = page.locator("#add");
+  const said = page.locator("#add-said");
+  await expect(box).toBeVisible();
+  await expect(page.locator("#add-ways button")).toHaveText(["Look in a folder", "One folder", "In the list"]);
+  await expect(page.locator("#add-ways button.on")).toHaveText("Look in a folder");
+  await expect(page.locator("#look-path")).toHaveValue("");
+  await expect(page.locator("#look-go")).toHaveText("Look");
+  await expect(page.locator("#look-add")).toBeDisabled();
+  await expect(page.locator("#look-all")).toBeDisabled();
+  const size = await box.boundingBox();
+
+  await page.locator("#look-path").fill(FIXTURE);
+  await page.keyboard.press("Enter");
+  const rows = page.locator("#look-found .line");
+  await expect(rows.locator(".name")).toHaveText(["Sample Lines", "Sample Marks", "Sample Outline", "Sample Shared"]);
+  await expect(rows.locator(".state")).toHaveText([
+    "in the list",
+    "no moji-editor folder yet",
+    "no moji-editor folder yet",
+    "has editor work",
+  ]);
+  await expect(rows.nth(0)).toContainText("Regular, Bold");
+  await expect(rows.nth(1)).toContainText(tilde(root("sample-marks")));
+  await expect(rows.nth(0).locator("input")).toBeDisabled();
+  await expect(rows.nth(1).locator("input")).not.toBeChecked();
+  await expect(rows.nth(3).locator("input")).toBeChecked();
+  await expect(said).toHaveText(
+    `4 found in ${tilde(FIXTURE)} (7 folders read), 3 not yet in the list. The ones with editor work are ticked.`,
   );
+  await expect(page.locator("#look-path")).toHaveValue(tilde(FIXTURE));
+  await expect(page.locator("#look-go")).toHaveText("Look again");
+  expect(list()).toEqual({ lookIn: tilde(FIXTURE), fonts: [{ id: "sample-lines", path: root("sample-lines") }] });
+  expect(repos()).toEqual(before);
+  expect(await box.boundingBox()).toEqual(size);
+  await shot(page, "36-add-font-look-in-a-folder.png");
+
+  await page.locator("#look-add").click();
+  await expect(said).toHaveText("Added: Sample Shared.");
+  await expect(fonts).toHaveText(["Sample Lines", "Sample Shared", "Add font…"]);
+  await expect(rows.locator(".state")).toHaveText(["in the list", "no moji-editor folder yet", "no moji-editor folder yet", "in the list"]);
+  await expect(page.locator("#look-add")).toBeDisabled();
+  await rows.nth(1).locator("input").check();
+  await expect(page.locator("#look-add")).toBeEnabled();
+  await page.locator("#look-all").click();
+  await expect(said).toHaveText("Added: Sample Marks, Sample Outline.");
+  await expect(fonts).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Sample Outline", "Add font…"]);
+  await expect(page.locator("#look-all")).toBeDisabled();
+  expect(list().fonts).toEqual(
+    ["sample-lines", "sample-shared", "sample-marks", "sample-outline"].map((id) => ({
+      id,
+      path: id === "sample-lines" ? root(id) : tilde(root(id)),
+    })),
+  );
+
+  await page.getByRole("tab", { name: "One folder" }).click();
+  await expect(page.locator("#one-add")).toBeDisabled();
+  await page.locator("#one-path").fill(join(FIXTURE, "notes"));
+  await page.locator("#one-check").click();
+  await expect(said).toHaveText(`${join(FIXTURE, "notes")}: no font files and no moji-editor/font.json were found there.`);
+  await expect(page.locator("#one-add")).toBeDisabled();
+  await page.locator("#one-path").fill(join(FIXTURE, "nested", "inner"));
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#one-found .line .name")).toHaveText("Nested");
+  await expect(page.locator("#one-found .line .state")).toHaveText("no moji-editor folder yet");
+  await expect(said).toHaveText("Found. Add it to work on it.");
+  await page.locator("#one-add").click();
+  await expect(said).toHaveText("Added: Nested.");
+  await expect(fonts).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Sample Outline", "Nested", "Add font…"]);
+  await expect(page.locator("#one-found .line .state")).toHaveText("in the list");
+  await expect(page.locator("#one-add")).toBeDisabled();
+  expect(await box.boundingBox()).toEqual(size);
+
+  await page.getByRole("tab", { name: "In the list" }).click();
+  const kept = page.locator("#list-found .line");
+  await expect(page.locator("#list-note")).toHaveText(
+    `The list is kept on this computer only, in ${tilde(LIST)}. Taking a font out of the list deletes no file.`,
+  );
+  await expect(kept.locator(".name")).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Sample Outline", "Nested"]);
+  await expect(kept.nth(4)).toContainText(tilde(join(FIXTURE, "nested", "inner")));
+  await expect(kept.nth(4).locator("span").nth(3)).toHaveAttribute(
+    "title",
+    `The font: ${tilde(join(FIXTURE, "nested", "inner"))}\nWork on it is kept in: ${tilde(join(FIXTURE, "nested", "inner", "moji-editor"))}`,
+  );
+  expect(await box.boundingBox()).toEqual(size);
+  await shot(page, "37-add-font-in-the-list.png");
+  await kept.nth(4).getByRole("button", { name: "Remove from list" }).click();
+  await expect(page.locator("#ask-text")).toHaveText(
+    `Take Nested out of the list? No file is deleted: the font stays in ${tilde(join(FIXTURE, "nested", "inner"))} and the work on it in ${tilde(join(FIXTURE, "nested", "inner", "moji-editor"))}.`,
+  );
+  await page.locator("#ask").getByRole("button", { name: "Cancel" }).click();
+  await expect(kept).toHaveCount(5);
+  await kept.nth(4).getByRole("button", { name: "Remove from list" }).click();
+  await page.locator("#ask").getByRole("button", { name: "Remove from list" }).click();
+  await expect(kept.locator(".name")).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Sample Outline"]);
+  await expect(said).toHaveText(`Nested is out of the list. Its files are where they were: ${tilde(join(FIXTURE, "nested", "inner"))}`);
+  await expect(fonts).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Sample Outline", "Add font…"]);
+  expect(repos()).toEqual(before);
+
+  await page.locator("#add-close").click();
+  await expect(box).toBeHidden();
+  expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  await expect(page.locator("#kept")).toContainText(`Will be kept in the font's own folder: ${tilde(folder("sample-outline"))}`);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  await page.getByRole("button", { name: "Add font…" }).click();
+  await expect(page.locator("#look-path")).toHaveValue(tilde(FIXTURE));
+  await expect(page.locator("#look-go")).toHaveText("Look again");
+  await expect(rows.locator(".state")).toHaveText(["in the list", "in the list", "in the list", "in the list"]);
+  await expect(said).toContainText("4 found");
+  await page.locator("#look-path").fill("/no/such/folder");
+  await expect(page.locator("#look-go")).toHaveText("Look");
+  await page.locator("#look-go").click();
+  await expect(said).toHaveText("/no/such/folder is not a folder.");
+  expect(list().lookIn).toBe(tilde(FIXTURE));
+
+  await page.getByRole("tab", { name: "In the list" }).click();
+  await kept.nth(3).getByRole("button", { name: "Remove from list" }).click();
+  await page.locator("#ask").getByRole("button", { name: "Remove from list" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+  await expect(box).toBeHidden();
+  await expect(fonts).toHaveText(["Sample Lines", "Sample Shared", "Sample Marks", "Add font…"]);
+  expect(list().fonts.map((f: { id: string }) => f.id)).toEqual(["sample-lines", "sample-shared", "sample-marks"]);
+  expect(repos()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test("with no font in the list the page opens on Add font, and the first font added opens", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  rmSync(LIST);
+  await page.goto("/");
+  await expect(page.locator("#status")).toHaveText('No font is in the list yet: "Add font" finds the ones on this computer.');
+  await expect(page.locator("#add")).toBeVisible();
+  await expect(page.locator("#add-ways button.on")).toHaveText("Look in a folder");
+  await expect(page.locator("#fonts button")).toHaveText(["Add font…"]);
+  await page.getByRole("tab", { name: "In the list" }).click();
+  await expect(page.locator("#list-found")).toHaveText("No font is in the list yet.");
+  expect(existsSync(LIST)).toBe(false);
+
+  await page.getByRole("tab", { name: "Look in a folder" }).click();
+  await page.locator("#look-path").fill(root("sample-marks"));
+  await page.locator("#look-go").click();
+  await expect(page.locator("#look-found .line .name")).toHaveText(["Sample Marks"]);
+  await page.locator("#look-all").click();
+  await expect(page.locator("#add-said")).toHaveText("Added: Sample Marks.");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Marks Regular");
+  await expect(page.locator("#fonts button")).toHaveText(["Sample Marks", "Add font…"]);
+  expect(JSON.parse(readFileSync(LIST, "utf8"))).toEqual({
+    lookIn: tilde(root("sample-marks")),
+    fonts: [{ id: "sample-marks", path: tilde(root("sample-marks")) }],
+  });
+  await page.locator("#add-close").click();
+
+  writeFileSync(LIST, JSON.stringify({ fonts: [{ id: "gone", path: join(FIXTURE, "not-there") }] }));
+  await page.goto("/");
+  await expect(page.locator("#status")).toHaveText("No font file was found for any font in the list.");
+  await expect(page.locator("#add-ways button.on")).toHaveText("In the list");
+  await expect(page.locator("#list-found .line")).toContainText("folder not found");
+  expect(errors).toEqual([]);
 });

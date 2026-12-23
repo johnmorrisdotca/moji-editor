@@ -1,9 +1,26 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fontDetail, fontPath, fontSummary, fonts, outlines, placesFromEnv, ROOT, refreshSkeleton, storeNote, tilde } from "./fonts.ts";
-import { KEY, ownRequest, readGlyphs, readGuides, removeGlyph, storeOf, writeGlyph, writeGuides, writeSettings } from "./store.ts";
+import {
+  addFolders,
+  expandHome,
+  fontFolder,
+  KEY,
+  lookIn,
+  ownRequest,
+  readGlyphs,
+  readGuides,
+  readListFile,
+  rememberLookIn,
+  removeEntry,
+  removeGlyph,
+  storeOf,
+  writeGlyph,
+  writeGuides,
+  writeSettings,
+} from "./store.ts";
 
 const port = Number(process.argv[2]);
 if (!Number.isInteger(port) || port < 9375 || port > 9399) {
@@ -44,7 +61,35 @@ function readBody(req: IncomingMessage): Promise<string> {
 async function api(req: IncomingMessage, res: ServerResponse, parts: string[], query: URLSearchParams) {
   const all = fonts(places);
   if (parts[0] === "fonts" && parts.length === 1)
-    return json(res, { list: tilde(places.list), found: existsSync(places.list), fonts: all.map((f) => fontSummary(f, places)) });
+    return json(res, {
+      list: tilde(places.list),
+      found: existsSync(places.list),
+      lookIn: readListFile(places).lookIn ?? "",
+      fonts: all.map((f) => fontSummary(f, places)),
+    });
+  if (parts[0] === "list" && parts.length === 2) {
+    if (req.method === "DELETE") {
+      const gone = all.find((x) => x.id === parts[1]);
+      return removeEntry(places, parts[1] as string)
+        ? json(res, { removed: parts[1], left: gone ? tilde(gone.root) : "" })
+        : json(res, { error: "not in the list" }, 404);
+    }
+    if (req.method !== "POST") return json(res, { error: "not found" }, 404);
+    const body = JSON.parse(await readBody(req));
+    const path = typeof body?.path === "string" ? body.path.trim().slice(0, 2048) : "";
+    if (parts[1] === "look") {
+      const got = lookIn(path, places);
+      if (got.looked) rememberLookIn(places, got.folder);
+      return json(res, got);
+    }
+    if (parts[1] === "check") {
+      if (!path) return json(res, { found: null, said: "Type the font's folder." });
+      const found = fontFolder(resolve(expandHome(path)), places);
+      return json(res, { found, said: found ? "" : `${path}: no font files and no moji-editor/font.json were found there.` });
+    }
+    if (parts[1] === "add") return json(res, addFolders(places, body?.paths));
+    return json(res, { error: "not found" }, 404);
+  }
   const f = all.find((x) => x.id === parts[1]);
   if (!f) return json(res, { error: "unknown font" }, 404);
   if (parts[0] === "fonts" && parts.length === 2) {
@@ -125,6 +170,6 @@ createServer((req, res) => {
   })
   .listen(port, "127.0.0.1", () => {
     console.log(
-      `Moji Editor: http://localhost:${port}   (fonts are listed in ${tilde(places.list)}${existsSync(places.list) ? "" : ", which does not exist yet"})`,
+      `Moji Editor: http://localhost:${port}   (fonts are listed in ${tilde(places.list)}${existsSync(places.list) ? "" : ', which is made when the first font is added with "Add font" in the page'})`,
     );
   });

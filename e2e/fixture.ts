@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import opentype from "opentype.js";
 import { pretty } from "../server/store.ts";
@@ -11,11 +11,14 @@ import { boldFit, boldGain, docBounds, docFromGlyph, docMetrics, type GlyphData 
  *   sample-outline  outlines only, named by the list, with no moji-editor folder yet
  *   sample-marks    outlines only, found by looking for font files, with no moji-editor folder yet
  *   sample-shared   the lines font again as someone else's repository, opened read-only
+ * Beside them, in the same parent folder, sit things that looking for fonts must pass over: a folder with no font, a
+ * font two folders down, a hidden folder, a node_modules folder and a link that leads out of the parent folder.
  */
 export const FIXTURE = resolve("test-results/fixture");
 export const EDITS = resolve("test-results/edits");
 export const DATA = resolve("test-results/data");
 export const LIST = join(FIXTURE, "fonts.local.json");
+export const OUTSIDE = resolve("test-results/outside");
 export const ENV = { MOJI_FONTS_LIST: LIST, MOJI_DATA_DIR: DATA, MOJI_EDITS_DIR: EDITS };
 export const root = (id: string) => join(FIXTURE, id);
 export const folder = (id: string) => join(root(id), "moji-editor");
@@ -260,6 +263,7 @@ const fontJson = (family: string) => ({
 
 /** Put every font's moji-editor folder, the editor's own data and the edits folder of before back to how a test finds them. */
 export function resetFixture() {
+  writeList();
   rmSync(EDITS, { recursive: true, force: true });
   rmSync(DATA, { recursive: true, force: true });
   for (const [id, family] of [
@@ -295,6 +299,23 @@ export function buildFixture() {
   writeFileSync(join(root("sample-outline"), "fonts", "SampleOutline-Regular.otf"), outlineFont());
   mkdirSync(join(root("sample-marks"), "fonts"), { recursive: true });
   writeFileSync(join(root("sample-marks"), "fonts", "SampleMarks-Regular.otf"), marksFont());
+  const decoy = (dir: string, family: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${family}-Regular.otf`), fontFile(family, "Regular", []));
+  };
+  mkdirSync(join(FIXTURE, "notes"), { recursive: true });
+  writeFileSync(join(FIXTURE, "notes", "README.md"), "no font here\n");
+  decoy(join(FIXTURE, "nested", "inner", "fonts"), "Nested");
+  decoy(join(FIXTURE, ".hidden", "fonts"), "Hidden");
+  decoy(join(FIXTURE, "node_modules", "fonts"), "Packaged");
+  rmSync(OUTSIDE, { recursive: true, force: true });
+  decoy(join(OUTSIDE, "fonts"), "Outside");
+  symlinkSync(OUTSIDE, join(FIXTURE, "link-out"));
+  resetFixture();
+}
+
+/** The list of fonts the tests start from. */
+export function writeList() {
   writeFileSync(
     LIST,
     `${pretty({
@@ -310,7 +331,6 @@ export function buildFixture() {
       ],
     })}\n`,
   );
-  resetFixture();
 }
 
 if (import.meta.main) buildFixture();

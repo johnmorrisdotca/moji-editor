@@ -162,6 +162,45 @@
         </div>
       </form>
     </dialog>
+    <dialog id="add" aria-labelledby="add-title">
+      <h2 id="add-title">Fonts</h2>
+      <div class="group" id="add-ways" role="tablist" aria-label="Fonts">
+        <button type="button" role="tab" id="way-tab-look" data-way="look" aria-controls="way-look">Look in a folder</button>
+        <button type="button" role="tab" id="way-tab-one" data-way="one" aria-controls="way-one">One folder</button>
+        <button type="button" role="tab" id="way-tab-list" data-way="list" aria-controls="way-list">In the list</button>
+      </div>
+      <section role="tabpanel" id="way-look" aria-labelledby="way-tab-look">
+        <p class="hint">The folder that holds your repositories. The editor reads the names and the font files' headers in it and in the folders directly inside it, no deeper. Nothing is run and nothing is written.</p>
+        <div class="row">
+          <input id="look-path" type="text" placeholder="~/Projects" aria-label="Folder to look in" spellcheck="false" />
+          <button type="button" id="look-go">Look</button>
+        </div>
+        <div class="found" id="look-found"></div>
+        <div class="row">
+          <button type="button" id="look-add">Add selected</button>
+          <button type="button" id="look-all">Add all</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-one" aria-labelledby="way-tab-one">
+        <p class="hint">The folder of one font's repository: it must hold .ttf or .otf files (in the folder itself, fonts, dist or build) or a moji-editor/font.json.</p>
+        <div class="row">
+          <input id="one-path" type="text" placeholder="~/Projects/my-font" aria-label="The font's folder" spellcheck="false" />
+          <button type="button" id="one-check">Check</button>
+        </div>
+        <div class="found" id="one-found"></div>
+        <div class="row">
+          <button type="button" id="one-add">Add this font</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-list" aria-labelledby="way-tab-list">
+        <p class="hint" id="list-note"></p>
+        <div class="found" id="list-found"></div>
+      </section>
+      <p id="add-said" role="status"></p>
+      <div class="row">
+        <button type="button" id="add-close">Close</button>
+      </div>
+    </dialog>
     <dialog id="ask">
       <p id="ask-text"></p>
       <div class="row" id="ask-buttons"></div>

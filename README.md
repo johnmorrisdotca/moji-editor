@@ -13,13 +13,13 @@ pnpm install
 pnpm start        # http://localhost:9375
 ```
 
-Needs Node 24 or later. The fonts it offers are listed in `fonts.local.json`, a file of your own that is not committed: copy `fonts.example.json` to that name and put the folder of your font's repository in it (see "The list of fonts" below). Nothing of a font is copied into this repository. With no list the page says so and names the file it looked for.
+Needs Node 24 or later. No font is built into the editor: on the first run the page opens on **Add font**. Type the folder that holds your repositories (for example `~/Projects`), press "Look", tick the fonts it found and press "Add selected" or "Add all" (see "Adding fonts" below). Nothing of a font is copied into this repository.
 
 ## Using it
 
 - **Top bar:** weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, snapping, the outline from the built font file), zoom.
 - **One view for the whole font:** every character and weight opens at the same size, with the cap height and the baseline at the same height on screen, so two letters can be compared by eye. The view runs from 36% of the cap height above the cap line to 27% below the baseline: room for overshoot, cut lines, tails, commas, ordinary descending parts and the marks of voiced kana. Accents on capitals and a few deep glyphs run out of it: scroll, or zoom out. A glyph too wide for the window keeps its left edge in place and runs off to the right. A zoom or pan made by hand is kept from character to character and, for each font, across reloads; "Fit" (the 0 key) goes back to the font's view. "Fit this glyph", under More options, fills the canvas with the one glyph.
-- **Left:** the fonts of your list, then every character of the open font. Click one to open it. A red dot marks a draft (a saved edit with nothing confirmed), a green dot a confirmed glyph, and both together a confirmed glyph whose draft has moved on. "Draft" and "Confirmed" above the grid show only those. Type a character or `U+0026` in the box to jump. The small note under the grid says where the open font's work is kept, where its centre lines come from, its licence, and anything in its folder that was ignored.
+- **Left:** the fonts of your list and "Add font…", then every character of the open font. Click one to open it. A red dot marks a draft (a saved edit with nothing confirmed), a green dot a confirmed glyph, and both together a confirmed glyph whose draft has moved on. "Draft" and "Confirmed" above the grid show only those. Type a character or `U+0026` in the box to jump. The small note under the grid says where the open font's work is kept, where its centre lines come from, its licence, and anything in its folder that was ignored.
 - **Canvas:** the glyph with its guides (cap height, baseline, bar and round centre lines, left edge and advance). Drag points and handles; drag a line to move it; double-click a line to add a point, a point to switch corner and smooth. The keys are listed at the bottom of the window.
 - **Rulers:** a ruler along the top and one down the left of the canvas, inside the canvas box. They count in the same units as every readout on the page: the font's design units as the glyph is built, with y growing downwards, 0 at the cap height and the baseline at the cap height's value (700 in a font with a 700-unit cap height), so numbers above the cap height are negative; x is the glyph's own drawing x, in which the left edge line is wherever the left space puts it. Numbers fall on 1, 5, 10, 50, 100 … units, whichever keeps them readable at the present zoom, and follow zoom and pan exactly. A red mark on each ruler follows the pointer, a blue band shows the extent of the selected points, and the font's guide heights are marked in green with their values on the left ruler. "Rulers" under "More options" hides them; the choice is kept in this browser.
 - **Guides:** drag down out of the top ruler for a level guide, or out of the left ruler for an upright one; double-click a ruler to put a guide at that number (an upright one from the top ruler, a level one from the left); or type a number under "Guides" and press "Add level" or "Add upright". Drag a guide to move it, or pick it (click it, or its row in the list) and type its place in "At". Drag it back onto its ruler, press Delete with no point selected, or use "Delete guide" to remove it. "Lock guide" (or `L` with no point selected) keeps a guide from being dragged or deleted; it still snaps. With Snap on, a dragged point, handle or pen point within 5 px of a guide lands on it, and a guide wins over the whole-unit grid; the font's own guide heights snap the same way; `alt` turns all snapping off for that drag. "Align points to guide" moves the selected points onto the picked guide, or onto the nearest guide (yours or the font's) when none is picked, as one undo step; locked points stay. A guide is for every glyph of the font and both weights unless "This glyph only" is pressed. "Show" hides them all, and hidden guides do not snap. Guides are in the canvas's units, as the rulers show them; they never become part of a glyph's lines or versions. In a Bold view that is fitted to Regular's height the saved line keeps whole numbers, so a point put on a guide there can sit up to half a unit off it. Guides are kept with the font, in `guides.json` (see "Where a font's work is kept"), so the next person who opens the font sees them. Angled guides are not made yet.
@@ -110,9 +110,21 @@ Only `font.json` is needed, and the editor writes one for you on the first save.
 
 Each file names its `format`. Sizes are capped: `font.json` and `guides.json` 256 KB each, a glyph file 4 MB, `centre-lines.json` 32 MB, 500 guides, 20 weights.
 
+### Adding fonts
+
+"Add font…" sits after the font buttons at the top left. It opens one box with three parts:
+
+- **Look in a folder** (the main way). Type or paste the folder that holds your repositories; the page cannot browse the disk, so the local server reads it. It looks at that folder and at the folders directly inside it, no deeper, and in each one at the folder itself and at `fonts/`, `fonts/ttf/`, `fonts/otf/`, `dist/`, `build/` and `moji-editor/`. A font repository is a folder with a `moji-editor/font.json`, or with `.ttf` or `.otf` files in those places. Each one found is a row: its name (from `font.json`, or from the font file's name table), the weights found, where it is, whether it already has a `moji-editor` folder and whether it is already in your list. The ones with editor work are ticked; "Add selected" adds the ticked ones and "Add all" every one not yet in the list. The folder is remembered, and "Look again" reads it again. There is no timer and no watching: it is read when you open the box or press the button.
+- **One folder.** The folder of one font's repository. "Check" shows what was found there before "Add this font" adds it.
+- **In the list.** Every font of your list with where it is and where the work on it is kept, and "Remove from list", which takes the font out of the list and deletes no file.
+
+Looking reads names and the headers of font files and nothing else: nothing is run and nothing is written. Folders whose name starts with a dot, `node_modules`, `venv`, `worktrees`, `backups`, git worktrees and links that lead out of the folder are passed over. It stops after 2000 folders, 200 fonts or 3 seconds and says so.
+
+A font with no `moji-editor/font.json` is described from its files: the name and each weight's name from the font files' name tables, the guide heights (ascender, cap height, x-height, baseline, descender) from their metrics. That description is written to `moji-editor/font.json` with the first thing you save, so the next person needs nothing but the repository.
+
 ### The list of fonts
 
-`fonts.local.json` beside this README (git-ignored; `fonts.example.json` is the pattern):
+The list is a file on your computer, outside every repository, that the page writes for you: `fonts.local.json` beside this README when there is one, and otherwise `~/.config/moji-editor/fonts.json` (or under `$XDG_CONFIG_HOME`), made when the first font is added. It can also be written by hand (`fonts.example.json` is the pattern):
 
 ```json
 {
@@ -123,14 +135,14 @@ Each file names its `format`. Sizes are capped: `font.json` and `guides.json` 25
 }
 ```
 
-`id` is the name in the page's address and in `edits/`; `path` is the font's repository. `font` may hold the same fields as `font.json`, used until the repository has one of its own. Three places can be set from outside: `MOJI_FONTS_LIST` (the list, default `fonts.local.json` here), `MOJI_EDITS_DIR` (the edits folder of before, default `edits/`) and `MOJI_DATA_DIR` (the editor's own data, default `data/`).
+`id` is the name in the page's address and in `edits/`; `path` is the font's repository. `font` may hold the same fields as `font.json`, used until the repository has one of its own. `lookIn`, beside `fonts`, is the folder last looked in. Three places can be set from outside: `MOJI_FONTS_LIST` (the list), `MOJI_EDITS_DIR` (the edits folder of before, default `edits/`) and `MOJI_DATA_DIR` (the editor's own data, default `data/`).
 
 ### Scripts are not run, and only this page can write
 
 - **A font's folder is data.** Every field read from it is checked for type, size and range, and what does not fit is ignored and named in the page. Nothing in a repository is run because its JSON says so.
 - **A font's script runs only when your own list says so.** `adapter` names a script that gives centre lines. It is run only for an entry of your list that has `"runAdapter": true` and is not read-only; the page then says "run by this editor". Without that the script is never run: the editor reads `centre-lines.json` if the folder has one, and otherwise opens the font as outlines and says that the script was not run. With it, the script is read when the server starts and again whenever the font is opened and the script is newer than what the editor holds (kept in `data/`, never in the font); `pnpm export` reads it again by hand. The one script the editor knows how to read today is Asanova's `sources/build.py` (`scripts/export_asanova.py`).
 - **The server listens on 127.0.0.1 only**, answers only requests addressed to `localhost` or `127.0.0.1` on its own port, and refuses any request that changes something unless it comes from its own page (the `Origin` and `Sec-Fetch-Site` headers), so another site open in the browser cannot save, delete or change settings.
-- **Names from the page never become paths unchecked.** A glyph file's name must be `<hex>-<weight>`, and a font is found by its id in your list.
+- **Names from the page never become paths unchecked.** A glyph file's name must be `<hex>-<weight>`, and a font is found by its id in your list. A folder typed into "Add font" is only read (names and font headers) until you add it, and adding it writes one line in your list and nothing in the folder.
 
 To list what is ready for the font, with the lines each one replaces:
 

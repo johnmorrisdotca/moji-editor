@@ -1,7 +1,19 @@
 import * as G from "./geometry.ts";
 import * as M from "./model.ts";
 
-type FontSummary = { id: string; name: string; weights: string[]; mode: string };
+type FontSummary = {
+  id: string;
+  name: string;
+  weights: string[];
+  mode: string;
+  where: string;
+  there: boolean;
+  kept: string;
+  readOnly: boolean;
+  git: string;
+};
+type FontsNow = { list: string; found: boolean; lookIn: string; fonts: FontSummary[] };
+type FoundFont = { path: string; name: string; weights: string[]; hasFolder: boolean; listed: string | null };
 type FontDetail = {
   id: string;
   name: string;
@@ -2661,6 +2673,7 @@ $("guide-list").addEventListener("click", (e) => {
 $("fonts").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-font]");
   if (b) selectFont(b.dataset.font as string);
+  else if ((e.target as HTMLElement).closest("#add-font")) openAdd().catch(failedAdd);
 });
 $("weights").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-w]");
@@ -2764,24 +2777,188 @@ new ResizeObserver(() => {
   renderCanvas();
 }).observe(svg);
 
+let listNow: FontsNow = { list: "", found: false, lookIn: "", fonts: [] };
+let way = "look";
+let oneFound: FoundFont | null = null;
+
+/** The fonts of this computer's list, read again, with a button for each one that has a font file. */
+async function readFonts() {
+  listNow = await getJson<FontsNow>("/api/fonts");
+  $("fonts").innerHTML =
+    listNow.fonts
+      .filter((f) => f.weights.length)
+      .map(
+        (f) =>
+          `<button type="button" data-font="${f.id}" class="${font?.id === f.id ? "on" : ""}" title="${esc(f.where)} · ${f.mode === "skeleton" ? "centre lines" : "outlines from the font file"}">${esc(f.name)}</button>`,
+      )
+      .join("") +
+    '<button type="button" id="add-font" title="Add fonts from this computer, see where each one is kept, or take one out of the list">Add font…</button>';
+  return listNow;
+}
+
+async function call<T>(method: "POST" | "DELETE", url: string, body?: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const got = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(got.error ?? `${url}: ${r.status}`);
+  return got;
+}
+
+const saidAdd = (text: string) => {
+  $("add-said").textContent = text;
+};
+
+const foundLine = (f: FoundFont, tick: boolean) =>
+  `<label class="line">${tick ? `<input type="checkbox" value="${esc(f.path)}" ${f.listed ? "disabled" : f.hasFolder ? "checked" : ""} aria-label="Add ${esc(f.name)}" />` : "<span></span>"}<span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span title="${esc(f.weights.join(", "))}">${f.weights.length ? esc(f.weights.join(", ")) : "no font file"}</span><span title="${esc(f.path)}">${esc(f.path)}</span><span class="state">${f.listed ? "in the list" : f.hasFolder ? "has editor work" : "no moji-editor folder yet"}</span></label>`;
+
+function lookButtons() {
+  const boxes = [...$("look-found").querySelectorAll<HTMLInputElement>("input:not(:disabled)")];
+  $<HTMLButtonElement>("look-add").disabled = !boxes.some((b) => b.checked);
+  $<HTMLButtonElement>("look-all").disabled = !boxes.length;
+  $("look-go").textContent = listNow.lookIn && $<HTMLInputElement>("look-path").value.trim() === listNow.lookIn ? "Look again" : "Look";
+}
+
+async function look(after = "") {
+  const path = $<HTMLInputElement>("look-path").value.trim();
+  saidAdd("Looking…");
+  const got = await call<{ folder: string; found: FoundFont[]; looked: number; said: string }>("POST", "/api/list/look", { path });
+  if (got.looked) {
+    $<HTMLInputElement>("look-path").value = got.folder;
+    listNow.lookIn = got.folder;
+  }
+  $("look-found").innerHTML = got.found.map((f) => foundLine(f, true)).join("");
+  const open = got.found.filter((f) => !f.listed).length;
+  saidAdd(
+    after ||
+      got.said ||
+      (got.found.length
+        ? `${got.found.length} found in ${got.folder} (${got.looked} folders read), ${open} not yet in the list. The ones with editor work are ticked.`
+        : `No font was found in ${got.folder} or in the folders directly inside it (${got.looked} read).`),
+  );
+  lookButtons();
+}
+
+async function checkOne() {
+  const path = $<HTMLInputElement>("one-path").value.trim();
+  const got = await call<{ found: FoundFont | null; said: string }>("POST", "/api/list/check", { path });
+  oneFound = got.found;
+  $("one-found").innerHTML = got.found ? foundLine(got.found, false) : "";
+  $<HTMLButtonElement>("one-add").disabled = !got.found || Boolean(got.found.listed);
+  saidAdd(got.said || (got.found?.listed ? "This font is already in the list." : "Found. Add it to work on it."));
+}
+
+async function addFonts(paths: string[]) {
+  const got = await call<{ added: string[]; said: string[] }>("POST", "/api/list/add", { paths });
+  await readFonts();
+  const names = got.added.map((id) => listNow.fonts.find((f) => f.id === id)?.name ?? id);
+  const said = [...(names.length ? [`Added: ${names.join(", ")}.`] : []), ...got.said].join(" ") || "Nothing was added.";
+  if (way === "look") await look(said);
+  else {
+    if (oneFound) await checkOne();
+    saidAdd(said);
+  }
+  const first = got.added.find((id) => listNow.fonts.find((f) => f.id === id)?.weights.length);
+  if (!font && first) await selectFont(first);
+}
+
+function renderListed() {
+  $("list-note").textContent = `The list is kept on this computer only, in ${listNow.list}. Taking a font out of the list deletes no file.`;
+  $("list-found").innerHTML = listNow.fonts.length
+    ? listNow.fonts
+        .map(
+          (f) =>
+            `<div class="line"><span></span><span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span>${f.weights.length ? esc(f.weights.join(", ")) : f.there ? "no font file" : "folder not found"}</span><span title="The font: ${esc(f.where)}&#10;Work on it is kept in: ${esc(f.kept)}">${esc(f.where)}${f.readOnly ? ` · read-only, work kept in ${esc(f.kept)}` : ""}</span><button type="button" data-remove="${f.id}">Remove from list</button></div>`,
+        )
+        .join("")
+    : '<p class="hint">No font is in the list yet.</p>';
+}
+
+function showWay(next: string) {
+  way = next;
+  for (const b of $("add-ways").querySelectorAll<HTMLElement>("[data-way]")) {
+    b.classList.toggle("on", b.dataset.way === way);
+    b.setAttribute("aria-selected", String(b.dataset.way === way));
+    $(`way-${b.dataset.way}`).hidden = b.dataset.way !== way;
+  }
+  if (way === "list") renderListed();
+}
+
+async function openAdd(first = "look") {
+  saidAdd("");
+  showWay(first);
+  $<HTMLButtonElement>("one-add").disabled = !oneFound || Boolean(oneFound.listed);
+  if (!$<HTMLInputElement>("look-path").value) $<HTMLInputElement>("look-path").value = listNow.lookIn;
+  lookButtons();
+  if (!$<HTMLDialogElement>("add").open) $<HTMLDialogElement>("add").showModal();
+  if (first === "look") $("look-path").focus();
+  if (first === "look" && listNow.lookIn && $<HTMLInputElement>("look-path").value === listNow.lookIn) await look();
+}
+
+async function removeFont(id: string) {
+  const f = listNow.fonts.find((x) => x.id === id);
+  if (!f) return;
+  const answer = await ask(
+    `Take ${f.name} out of the list? No file is deleted: the font stays in ${f.where} and the work on it in ${f.kept}.`,
+    ["Remove from list", "Cancel"],
+  );
+  if (answer !== "Remove from list") return;
+  if (font?.id === id) {
+    await saveNow();
+    sendSettings();
+  }
+  await call("DELETE", `/api/list/${id}`);
+  if (font?.id === id) {
+    history.replaceState(null, "", location.pathname);
+    return location.reload();
+  }
+  await readFonts();
+  renderListed();
+  saidAdd(`${f.name} is out of the list. Its files are where they were: ${f.where}`);
+}
+
+const failedAdd = (e: Error) => saidAdd(`That did not work: ${e.message}`);
+$("add-ways").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-way]");
+  if (b) showWay(b.dataset.way as string);
+});
+$("look-go").addEventListener("click", () => look().catch(failedAdd));
+$("look-path").addEventListener("input", lookButtons);
+$("look-path").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") look().catch(failedAdd);
+});
+$("look-found").addEventListener("change", lookButtons);
+$("look-add").addEventListener("click", () =>
+  addFonts([...$("look-found").querySelectorAll<HTMLInputElement>("input:checked:not(:disabled)")].map((b) => b.value)).catch(failedAdd),
+);
+$("look-all").addEventListener("click", () =>
+  addFonts([...$("look-found").querySelectorAll<HTMLInputElement>("input:not(:disabled)")].map((b) => b.value)).catch(failedAdd),
+);
+$("one-check").addEventListener("click", () => checkOne().catch(failedAdd));
+$("one-path").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") checkOne().catch(failedAdd);
+});
+$("one-add").addEventListener("click", () => {
+  if (oneFound) addFonts([oneFound.path]).catch(failedAdd);
+});
+$("list-found").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-remove]");
+  if (b) removeFont(b.dataset.remove as string).catch(failedAdd);
+});
+$("add-close").addEventListener("click", () => $<HTMLDialogElement>("add").close());
+
 async function init() {
-  const { list, found, fonts } = await getJson<{ list: string; found: boolean; fonts: FontSummary[] }>("/api/fonts");
-  $("fonts").innerHTML = fonts
-    .filter((f) => f.weights.length)
-    .map(
-      (f) =>
-        `<button type="button" data-font="${f.id}" title="${f.mode === "skeleton" ? "Centre lines from the font script" : "Outlines from the font file"}">${esc(f.name)}</button>`,
-    )
-    .join("");
+  const { fonts } = await readFonts();
   const [id, w, k] = decodeURIComponent(location.hash.slice(1)).split("/");
   const start = fonts.find((f) => f.id === id && f.weights.length) ?? fonts.find((f) => f.weights.length);
-  if (start) await selectFont(start.id, w, k);
-  else
-    setStatus(
-      found
-        ? `No font file was found for any font listed in ${list}`
-        : `No list of fonts yet: copy fonts.example.json to ${list} and put your font's folder in it`,
-    );
+  if (start) return selectFont(start.id, w, k);
+  setStatus(
+    fonts.length
+      ? "No font file was found for any font in the list."
+      : 'No font is in the list yet: "Add font" finds the ones on this computer.',
+  );
+  await openAdd(fonts.length ? "list" : "look");
 }
 
 init().catch((e: Error) => {

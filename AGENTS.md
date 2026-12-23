@@ -1,6 +1,10 @@
 # Agents: Moji Editor
 
-A small local glyph editor for the family's fonts. Read `README.md` first.
+A small local glyph editor for anyone's fonts. Read `README.md` first.
+
+- **Whatever a person saves while working on a font is kept in that font's own repository folder** (`<repository>/moji-editor/`): glyph edits, versions, guides, settings, and preferences such as the preview text, the ghost characters and the view options. For every font, with no asking. Nothing a second person would want may live only in the browser; the browser keeps only what belongs to one screen (zoom and pan, which side-bar tab is open).
+- **No font is built into the editor.** Fonts come in through the page ("Add font…": look in a folder, one folder), the owner's own fonts the same way as anyone else's. No font's id, path, glyph, guide value or rule belongs in `src/`, `server/` or `scripts/`; what is particular to a font goes in its `moji-editor/font.json` or stays in its repository. The list of added fonts is a per-computer file outside git (`MOJI_FONTS_LIST`, else `fonts.local.json` here, else the person's settings folder).
+- **Looking for fonts only reads.** `lookIn` and `fontFolder` in `server/store.ts` read folder names and font headers (`fontHeader`): they run nothing, write nothing, go one folder deep, follow no link out of the folder, and stop at stated limits. Keep it so; no timer and no watcher.
 
 - **Ports.** Only 9375 to 9399 (this project's block, inside the font projects' 9300 to 9399): 9375 the tool (`pnpm start`), 9376 browser tests (`pnpm test:browser`), 9377 and up for anything else and for worktrees. Every server and every Playwright run names its port explicitly: `node server/server.ts <port>` accepts no other, and `playwright.config.ts` stops without `MOJI_TEST_PORT`. Check `lsof -iTCP:<port> -sTCP:LISTEN` before taking one.
 - **In a font's repository the tool writes inside `moji-editor/` and nowhere else, and never runs git there.** A font marked read-only in the list is never written to at all. `scripts/export_asanova.py` loads a font's `build.py` as a module (never as a program) with its `ROOT` pointed at a scratch folder, and its output goes to this tool's `data/`.
