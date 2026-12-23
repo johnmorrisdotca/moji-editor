@@ -1,0 +1,38 @@
+{
+  "fonts": [
+    {
+      "id": "asanova",
+      "name": "Asanova",
+      "weights": {
+        "Regular": "~/Projects/asanova/fonts/Asanova-Regular.ttf",
+        "Bold": "~/Projects/asanova/fonts/Asanova-Bold.ttf"
+      },
+      "skeleton": {
+        "script": "~/Projects/asanova/sources/build.py",
+        "python": "~/Projects/asanova/.venv/bin/python",
+        "env": { "DYLD_FALLBACK_LIBRARY_PATH": "/opt/homebrew/lib" }
+      },
+      "guides": [
+        { "y": 0, "label": "cap height" },
+        { "y": 68, "label": "round centre 68" },
+        { "y": 75, "label": "bar centre 75" },
+        { "y": 350, "label": "middle" },
+        { "y": 625, "label": "bar centre 625" },
+        { "y": 632, "label": "round centre 632" },
+        { "y": 700, "label": "baseline" }
+      ],
+      "preview": "A&8 R&D SALT & PEPPER",
+      "ghosts": "8PR"
+    },
+    {
+      "id": "michroma-jp",
+      "name": "Michroma JP",
+      "weights": { "Regular": "~/Projects/michroma-jp/fonts/MicromaJP-Regular.ttf" }
+    },
+    {
+      "id": "kamon-crests",
+      "name": "Kamon Crests",
+      "weights": { "Regular": "~/Projects/kamon-font/fonts/KamonCrests.otf" }
+    }
+  ]
+}
