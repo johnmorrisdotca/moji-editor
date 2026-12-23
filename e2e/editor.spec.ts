@@ -250,3 +250,51 @@ test("line up two selected points, handles and all, in one undo step", async ({ 
   expect(await path(page)).toContain("M203 278 C-37 335");
   expect(errors).toEqual([]);
 });
+
+for (const width of [1600, 1200]) {
+  test(`nothing moves the canvas when the page's state changes, at ${width} px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openAmpersand(page);
+    const boxes = async () => ({
+      canvas: await page.locator("#canvas").boundingBox(),
+      bar: await page.locator("#bar").boundingBox(),
+      footer: await page.locator("footer").boundingBox(),
+    });
+    const before = await boxes();
+    await expect(page.locator("#status")).toBeHidden();
+
+    await dragOn(page, [707, 653], [720, 640]);
+    await expect(page.locator("#status")).toHaveText(/Saving|Saved/);
+    expect(await boxes()).toEqual(before);
+    await expect(page.locator("#status")).toContainText("Saved");
+    await expect(page.locator("#status")).toHaveAttribute("title", /edits\/asanova\/0026-Regular\.json$/);
+    expect(await boxes()).toEqual(before);
+    await expect(page.locator('#grid .cell[title="U+0026"]')).toHaveClass(/edited/);
+
+    await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
+    await expect(page.locator("#glyph-info")).toContainText("squeezes");
+    await clickOn(page, 202, 278);
+    await expect(page.locator("#sel")).toContainText("Handle out");
+    expect(await boxes()).toEqual(before);
+
+    await page.locator("#preview-text").fill("SALT & PEPPER & SALT & PEPPER & SALT & PEPPER & SALT & PEPPER & SALT");
+    expect(await boxes()).toEqual(before);
+
+    await page.reload();
+    await expect(page.locator("#status")).toContainText("Edited");
+    expect(await boxes()).toEqual(before);
+
+    await page.route("**/api/edits/asanova/*", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#status")).toContainText("Could not save");
+    expect(await boxes()).toEqual(before);
+    await page.unroute("**/api/edits/asanova/*");
+
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Revert glyph" }).click();
+    await expect(page.locator("#status")).toBeHidden();
+    expect(await path(page)).toBe(AMP);
+    expect(await boxes()).toEqual(before);
+  });
+}

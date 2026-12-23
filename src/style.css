@@ -31,6 +31,7 @@ body {
 body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   background: var(--panel);
   overflow: hidden;
 }
@@ -116,9 +117,8 @@ textarea {
   gap: 4px;
   align-items: center;
 }
-#status {
+#revert {
   margin-left: auto;
-  color: #5b6670;
 }
 main {
   display: grid;
@@ -200,6 +200,23 @@ main {
   background: rgb(248 245 235 / 0.85);
   border-radius: 4px;
   pointer-events: none;
+}
+#status {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  max-width: calc(100% - 300px);
+  padding: 2px 6px;
+  background: rgb(248 245 235 / 0.85);
+  border-radius: 4px;
+  color: #5b6670;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+#status:empty {
+  display: none;
 }
 #glyph-title {
   top: 8px;
@@ -295,6 +312,8 @@ footer {
 }
 #preview-scroll {
   overflow-x: auto;
+  overflow-y: hidden;
+  height: 108px;
   flex: 1;
   min-width: 0;
 }

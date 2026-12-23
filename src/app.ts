@@ -77,6 +77,11 @@ const nodeAt = (r: Ref) => contourAt(r).nodes[r.n] as G.Node;
 const isBold = (w: string) => w === "Bold";
 const sameRef = (a: Ref, b: Ref) => a.s === b.s && a.c === b.c && a.n === b.n;
 
+function setStatus(text: string) {
+  $("status").textContent = text;
+  $("status").title = text;
+}
+
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
@@ -478,7 +483,7 @@ function restore(s: string) {
 
 function markDirty() {
   dirty = true;
-  $("status").textContent = "Saving…";
+  setStatus("Saving…");
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveNow, 350);
 }
@@ -532,10 +537,9 @@ async function saveNow() {
   }
   try {
     await Promise.all(jobs);
-    if (!dirty)
-      $("status").textContent = jobs.length ? `Saved ${new Date().toLocaleTimeString()} · edits/${font.id}/${k}-${weight}.json` : "";
+    if (!dirty) setStatus(jobs.length ? `Saved ${new Date().toLocaleTimeString()} · edits/${font.id}/${k}-${weight}.json` : "");
   } catch (e) {
-    $("status").textContent = `Could not save: ${(e as Error).message}`;
+    setStatus(`Could not save: ${(e as Error).message}`);
   }
   renderChrome();
 }
@@ -591,7 +595,7 @@ async function openGlyph(k: string) {
   redoStack = [];
   dirty = false;
   docCache = new Map();
-  $("status").textContent = saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "";
+  setStatus(saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "");
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
   fitView();
   renderAll();
@@ -1103,10 +1107,10 @@ function toggleBuilt() {
 function copyText(text: string, what: string) {
   navigator.clipboard.writeText(text).then(
     () => {
-      $("status").textContent = `Copied ${what}`;
+      setStatus(`Copied ${what}`);
     },
     () => {
-      $("status").textContent = "Could not copy: select the text in the box and copy it by hand";
+      setStatus("Could not copy: select the text in the box and copy it by hand");
     },
   );
 }
@@ -1145,7 +1149,7 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
       d.strokes[i].contours = G.parsePath(input.value);
       sel = { nodes: [], seg: null, handle: null };
     } catch (err) {
-      $("status").textContent = (err as Error).message;
+      setStatus((err as Error).message);
       return;
     }
   } else return;
@@ -1369,9 +1373,9 @@ async function init() {
   const [id, w, k] = decodeURIComponent(location.hash.slice(1)).split("/");
   const start = fonts.find((f) => f.id === id && f.weights.length) ?? fonts.find((f) => f.weights.length);
   if (start) await selectFont(start.id, w, k);
-  else $("status").textContent = "No font files found: check fonts.json";
+  else setStatus("No font files found: check fonts.json");
 }
 
 init().catch((e: Error) => {
-  $("status").textContent = e.message;
+  setStatus(e.message);
 });
