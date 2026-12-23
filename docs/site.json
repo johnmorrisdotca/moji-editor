@@ -1,0 +1,9 @@
+{
+  "title": "Moji Editor",
+  "kana": "文字エディター",
+  "job": "glyph editor for fonts drawn from code",
+  "pitch": {
+    "en": "A small open-source editor for fonts drawn from code: drag the centre lines and curves of one character at a time. It runs on your own computer, or try it in your browser.",
+    "ja": "コードで描くフォントのための、小さなオープンソースのエディターです。1文字ずつ、中心線や曲線をドラッグして直せます。自分のパソコンで動かすことも、ブラウザーで試すこともできます。"
+  }
+}

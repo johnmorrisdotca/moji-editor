@@ -1,4 +1,9 @@
-# Fonts and files
+---
+title: Fonts and files
+section: explanation
+order: 1
+description: Where the work is kept, how fonts are added, what each file holds and what the editor will run.
+---
 
 Where a font's work is kept, how fonts are added, what each file holds, and what the editor will and will not run.
 
@@ -6,7 +11,7 @@ Where a font's work is kept, how fonts are added, what each file holds, and what
 
 In the font's own repository, in one folder named `moji-editor`, as plain JSON that can be committed and read in a diff. Whoever opens the repository in this editor sees the same guides, versions and confirmed glyphs. This is so for every font, and the editor does not ask.
 
-```
+```text
 <your font's repository>/
   moji-editor/
     font.json                       what the font is: name, font files, guide heights, preview text, what is shown
