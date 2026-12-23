@@ -1,0 +1,14 @@
+{
+  "fonts": [
+    {
+      "id": "my-font",
+      "path": "~/fonts/my-font",
+      "font": {
+        "name": "My Font",
+        "weights": { "Regular": "fonts/MyFont-Regular.ttf", "Bold": "fonts/MyFont-Bold.ttf" },
+        "preview": "Hamburgefonts 0123",
+        "references": "HOno"
+      }
+    }
+  ]
+}

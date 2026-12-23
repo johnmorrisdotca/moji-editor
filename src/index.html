@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moji Editor</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <h1 class="brand">Moji Editor</h1>
+      <fieldset class="group" id="weights" aria-label="Weight"></fieldset>
+      <label class="check" id="link-wrap" title="When on, a change to the lines in one weight is copied to the other. Stroke widths stay separate.">
+        <input type="checkbox" id="linked" /> Same lines in both weights
+      </label>
+      <fieldset class="group" aria-label="Tool">
+        <button type="button" id="tool-select" title="Select and move points, handles and lines">Select <kbd>V</kbd></button>
+        <button type="button" id="tool-pen" title="Click to add points to a line; drag to pull a curve; Esc ends">Pen <kbd>P</kbd></button>
+      </fieldset>
+      <div class="group">
+        <button type="button" id="undo">Undo <kbd>⌘Z</kbd></button>
+        <button type="button" id="redo">Redo <kbd>⇧⌘Z</kbd></button>
+      </div>
+      <fieldset class="group" aria-label="View">
+        <button type="button" id="view-fill" title="Show the stroked shape">Shape <kbd>F</kbd></button>
+        <button type="button" id="view-snap" title="Snap to whole units (hold Option while dragging to turn it off)">Snap <kbd>S</kbd></button>
+        <button type="button" id="view-built" title="Show the outline from the built font file behind the drawing">Built <kbd>B</kbd></button>
+        <button type="button" id="view-centres" title="Show the true centre lines of the ink and of the frame">Centres</button>
+      </fieldset>
+      <fieldset class="group" aria-label="Zoom">
+        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-fit" title="Back to the font's own view: the same size and guide heights for every character">Fit <kbd>0</kbd></button>
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      </fieldset>
+      <button type="button" id="sheet-open" title="Make a picture that compares the font's characters, drafts and words">Sheet</button>
+      <button type="button" id="confirm">Confirm</button>
+      <button type="button" id="revert" title="Delete this glyph's saved edit, with its versions, and go back to the font's own drawing">Revert glyph</button>
+    </header>
+    <main>
+      <aside id="left" aria-label="Fonts and characters">
+        <fieldset class="group" id="fonts" aria-label="Font"></fieldset>
+        <input id="search" type="search" placeholder="Type a character or U+0026" aria-label="Find a character" />
+        <fieldset class="group" id="filters" aria-label="Show"></fieldset>
+        <div id="grid"></div>
+        <div id="kept" role="note" aria-label="Where this font's work is kept"></div>
+      </aside>
+      <section id="stage">
+        <svg id="canvas" role="application" aria-label="Glyph canvas"></svg>
+        <div id="glyph-title"></div>
+        <div id="strip">
+          <fieldset id="ghost-box" aria-label="Ghost glyphs">
+            <input id="ghosts" type="text" placeholder="ghosts: 8PR" aria-label="Characters to show as ghosts" title="Characters to show as ghosts with the glyph being edited" />
+            <button type="button" data-a="ghost-behind" id="ghost-behind" title="Draw the ghosts behind the glyph being edited">Behind</button>
+            <button type="button" data-a="ghost-beside" id="ghost-beside" title="Draw the ghosts in a row beside the glyph being edited">Beside</button>
+          </fieldset>
+          <nav id="set" aria-label="Glyphs worked on together"></nav>
+          <nav id="other" aria-label="Show the other weight"></nav>
+        </div>
+        <div id="versus" hidden>
+          <span>Comparing: nothing can be edited.</span>
+          <span class="group">
+            <button type="button" id="versus-side">Side by side</button>
+            <button type="button" id="versus-over">Over each other</button>
+          </span>
+          <button type="button" id="versus-leave" title="Back to editing (Esc)">Leave compare</button>
+        </div>
+        <div id="moved" role="status" hidden>
+          <span id="moved-text"></span>
+          <button type="button" id="moved-take" title="Remove the draft and draw the glyph as the font does now. The draft is kept as a version first.">Use the font's new drawing</button>
+          <button type="button" id="moved-keep" title="Go on with your draft. Asked again only if the font's drawing changes again.">Keep my draft</button>
+        </div>
+        <output id="notice"></output>
+        <div id="foot">
+          <div id="readout"></div>
+          <output id="status"></output>
+        </div>
+      </section>
+      <aside id="right" aria-label="The selected piece and the open glyph">
+        <div id="measure">
+          <span>Selected</span>
+          <div id="m-sel"></div>
+          <span>Pointer</span>
+          <div id="m-hov"></div>
+        </div>
+        <div class="group" id="tabs" role="tablist" aria-label="Side bar">
+          <button type="button" role="tab" id="tab-selection" data-tab="selection" aria-controls="panel-selection">Selection</button>
+          <button type="button" role="tab" id="tab-glyph" data-tab="glyph" aria-controls="panel-glyph">Glyph</button>
+          <button type="button" role="tab" id="tab-versions" data-tab="versions" aria-controls="panel-versions">Versions</button>
+          <button type="button" role="tab" id="tab-ghosts" data-tab="ghosts" aria-controls="panel-ghosts">Ghosts</button>
+          <button type="button" role="tab" id="tab-guides" data-tab="guides" aria-controls="panel-guides">Guides</button>
+        </div>
+        <section role="tabpanel" id="panel-selection" aria-labelledby="tab-selection">
+          <div id="sel"></div>
+          <h2>Reference angle</h2>
+          <div id="ref"></div>
+        </section>
+        <section role="tabpanel" id="panel-glyph" aria-labelledby="tab-glyph">
+          <div id="glyph-info"></div>
+          <h2 id="strokes-title">Lines</h2>
+          <div id="strokes"></div>
+        </section>
+        <section role="tabpanel" id="panel-versions" aria-labelledby="tab-versions">
+          <div id="versions"></div>
+        </section>
+        <section role="tabpanel" id="panel-ghosts" aria-labelledby="tab-ghosts">
+          <p class="note">The ghost characters and Behind / Beside are above the canvas.</p>
+          <div class="row" title="Where a ghost drawn behind, or the other weight drawn over, sits: its ink against the ink of the glyph being edited">
+            <span class="note">Behind or over, ink at</span>
+            <div class="group" id="ghost-align">
+              <button type="button" data-a="ghost-align:left" aria-label="Ghost ink: left edges together" title="The ink's left edges together">Left</button>
+              <button type="button" data-a="ghost-align:centre" aria-label="Ghost ink: centre on centre" title="The ink's centres together">Centre</button>
+              <button type="button" data-a="ghost-align:right" aria-label="Ghost ink: right edges together" title="The ink's right edges together">Right</button>
+            </div>
+          </div>
+          <h2>Locked references</h2>
+          <div id="locks"></div>
+          <h2>Widest and narrowest</h2>
+          <div class="fields">
+            <button type="button" data-a="extremes" id="extremes-show" title="Draw them over the canvas as guide lines: green for the widest and tallest, red for the narrowest and shortest">Show on the canvas</button>
+          </div>
+          <fieldset class="group wrap" id="compare-sets" aria-label="Compare with"></fieldset>
+          <div class="extreme most">
+            <label for="cmp-widest">Widest</label>
+            <input id="cmp-widest" type="text" maxlength="2" data-compare="widest" />
+            <em id="size-widest">–</em>
+          </div>
+          <div class="extreme least">
+            <label for="cmp-narrowest">Narrowest</label>
+            <input id="cmp-narrowest" type="text" maxlength="2" data-compare="narrowest" />
+            <em id="size-narrowest">–</em>
+          </div>
+          <div class="extreme most">
+            <label for="cmp-tallest">Tallest</label>
+            <input id="cmp-tallest" type="text" maxlength="2" data-compare="tallest" />
+            <em id="size-tallest">–</em>
+          </div>
+          <div class="extreme least">
+            <label for="cmp-shortest">Shortest</label>
+            <input id="cmp-shortest" type="text" maxlength="2" data-compare="shortest" />
+            <em id="size-shortest">–</em>
+          </div>
+          <p class="note">Sizes are of the ink, in units. Type another character to compare with it; empty the box to go back to the one found.</p>
+        </section>
+        <section role="tabpanel" id="panel-guides" aria-labelledby="tab-guides">
+          <div class="row">
+            <input id="guide-new" type="number" step="any" placeholder="at" aria-label="Where a new guide goes" />
+            <div class="group">
+              <button type="button" data-a="guide-add:y" title="A level guide at this height. Or drag one down out of the top ruler.">Add level</button>
+              <button type="button" data-a="guide-add:x" title="An upright guide at this x. Or drag one out of the left ruler.">Add upright</button>
+            </div>
+            <button type="button" data-a="guides-show" id="guides-show" title="Show or hide the guides you added. Hidden guides do not snap.">Show</button>
+          </div>
+          <div id="guide-list" role="listbox" aria-label="Guides you added"></div>
+          <div class="row wrap">
+            <label>At <input id="guide-at" type="number" step="any" data-k="guide-at" aria-label="Where the picked guide is" /></label>
+            <button type="button" data-a="guide-lock" id="guide-lock" title="A locked guide cannot be dragged or deleted; it still snaps and lines up. Key L when no point is selected.">Lock guide</button>
+            <button type="button" data-a="guide-scope" id="guide-scope" title="Keep the picked guide for this glyph only, or for every glyph of the font">This glyph only</button>
+            <button type="button" data-a="guide-delete" id="guide-delete" title="Or drag the guide back onto its ruler, or press Delete when no point is selected">Delete guide</button>
+            <button type="button" data-a="guide-align" id="guide-align" title="Move the selected points onto the picked guide, or onto the nearest guide when none is picked. Locked points stay.">Align points to guide</button>
+          </div>
+        </section>
+        <details>
+          <summary>More options</summary>
+          <div class="row wrap">
+            <button type="button" data-a="round">Round all to whole units</button>
+            <button type="button" data-a="toggle-closed">Open / close the selected path</button>
+            <button type="button" data-a="reverse">Reverse the selected path</button>
+            <button type="button" data-a="fit-glyph">Fit this glyph</button>
+            <button type="button" data-a="rulers" id="view-rulers" title="The rulers along the top and the left of the canvas, in the canvas's own units">Rulers</button>
+            <button type="button" data-a="raw-view" id="raw-view" title="Show a Bold glyph as the script draws it, before the build fits it to Regular's height">Before the height fit</button>
+          </div>
+        </details>
+      </aside>
+    </main>
+    <footer>
+      <div id="preview-row">
+        <input id="preview-text" type="text" aria-label="Preview text" />
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable by keyboard -->
+        <section id="preview-scroll" aria-label="Preview of the text" tabindex="0"><svg id="preview" aria-label="Preview"></svg></section>
+      </div>
+      <div id="keys">
+        <span><kbd>click</kbd> select</span>
+        <span><kbd>⇧ click</kbd> add to selection</span>
+        <span><kbd>drag</kbd> move · empty space: box-select</span>
+        <span><kbd>double-click</kbd> line: add point · point: corner ⇄ smooth</span>
+        <span><kbd>⌫</kbd> delete points</span>
+        <span><kbd>← ↑ → ↓</kbd> nudge 1 · <kbd>⇧</kbd> 10 · <kbd>⌥</kbd> 0.1</span>
+        <span><kbd>⇧ drag</kbd> point: level or upright · handle: keep its angle</span>
+        <span><kbd>⌘ drag</kbd> handle: even on both sides</span>
+        <span><kbd>⌥ drag</kbd> no snap</span>
+        <span><kbd>pinch</kbd> or <kbd>⌘ scroll</kbd> zoom · <kbd>scroll</kbd> or <kbd>space drag</kbd> pan</span>
+        <span><kbd>W</kbd> other weight</span>
+        <span><kbd>L</kbd> lock</span>
+        <span><kbd>[</kbd> <kbd>]</kbd> previous or next ghost</span>
+        <span><kbd>ghost</kbd> click: reference angle · double-click: edit</span>
+        <span><kbd>esc</kbd> leave a text box: keys work outside boxes</span>
+      </div>
+    </footer>
+    <dialog id="paste">
+      <form method="dialog">
+        <h2>Paste a path</h2>
+        <p>An SVG path string, as in the font script. Lines (M L H V), curves (C S Q T) and Z are read.</p>
+        <textarea id="paste-text" rows="6" spellcheck="false" aria-label="SVG path"></textarea>
+        <p id="paste-error" role="alert"></p>
+        <div class="row">
+          <button type="button" id="paste-replace">Replace the whole glyph</button>
+          <button type="button" id="paste-add">Add as a new line</button>
+          <button type="submit">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="add" aria-labelledby="add-title">
+      <h2 id="add-title">Fonts</h2>
+      <div class="group" id="add-ways" role="tablist" aria-label="Fonts">
+        <button type="button" role="tab" id="way-tab-look" data-way="look" aria-controls="way-look">Look in a folder</button>
+        <button type="button" role="tab" id="way-tab-one" data-way="one" aria-controls="way-one">One folder</button>
+        <button type="button" role="tab" id="way-tab-git" data-way="git" aria-controls="way-git">Git address</button>
+        <button type="button" role="tab" id="way-tab-list" data-way="list" aria-controls="way-list">In the list</button>
+      </div>
+      <section role="tabpanel" id="way-look" aria-labelledby="way-tab-look">
+        <p class="hint">The folder that holds your repositories. The editor reads the names and the font files' headers in it and in the folders directly inside it, no deeper. Nothing is run and nothing is written.</p>
+        <div class="row">
+          <input id="look-path" type="text" placeholder="~/Projects" aria-label="Folder to look in" spellcheck="false" />
+          <button type="button" id="look-go">Look</button>
+        </div>
+        <div class="found" id="look-found"></div>
+        <div class="row">
+          <button type="button" id="look-add">Add selected</button>
+          <button type="button" id="look-all">Add all</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-one" aria-labelledby="way-tab-one">
+        <p class="hint">The folder of one font's repository: it must hold .ttf or .otf files (in the folder itself, fonts, dist or build) or a moji-editor/font.json.</p>
+        <div class="row">
+          <input id="one-path" type="text" placeholder="~/Projects/my-font" aria-label="The font's folder" spellcheck="false" />
+          <button type="button" id="one-check">Check</button>
+        </div>
+        <div class="found" id="one-found"></div>
+        <div class="row">
+          <button type="button" id="one-add">Add this font</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-git" aria-labelledby="way-tab-git">
+        <p class="hint" id="git-note"></p>
+        <div class="row">
+          <input id="git-url" type="text" placeholder="https://github.com/someone/their-font" aria-label="The repository's https address" spellcheck="false" />
+          <button type="button" id="git-go">Copy and add</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="way-list" aria-labelledby="way-tab-list">
+        <p class="hint" id="list-note"></p>
+        <div class="found" id="list-found"></div>
+      </section>
+      <p id="add-said" role="status"></p>
+      <div class="row">
+        <button type="button" id="add-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <h2 id="sheet-title">Sheet</h2>
+      <div class="sheet-fields">
+        <label>Characters <input id="sheet-chars" type="text" maxlength="60" autocomplete="off" /></label>
+        <label>Words <input id="sheet-words" type="text" maxlength="120" autocomplete="off" /></label>
+        <label>Name <input id="sheet-name" type="text" maxlength="60" autocomplete="off" /></label>
+      </div>
+      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable by keyboard -->
+      <section id="sheet-view" aria-label="Preview of the sheet" tabindex="0"><img id="sheet-image" alt="The comparison sheet as it will be saved" /></section>
+      <p id="sheet-said" role="status"></p>
+      <div class="sheet-buttons">
+        <button type="button" id="sheet-save">Save to the font's repository</button>
+        <button type="button" id="sheet-download">Download</button>
+        <button type="button" id="sheet-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="ask">
+      <p id="ask-text"></p>
+      <div class="row" id="ask-buttons"></div>
+    </dialog>
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

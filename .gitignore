@@ -6,3 +6,4 @@ playwright-report/
 data/
 edits/
 __pycache__/
+fonts.local.json
