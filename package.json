@@ -19,7 +19,25 @@
     "lint": "biome check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "MOJI_TEST_PORT=9376 playwright test"
+    "test:browser": "MOJI_TEST_PORT=9376 playwright test",
+    "check:standard": "node scripts/check-standard.mjs"
+  },
+  "family": {
+    "notApplicable": {
+      "embed": "Moji Editor is an application that edits a whole font, so there is no single view to frame in another page.",
+      "embed-panel": "Moji Editor is an application, so there is nothing to copy into another page and no code for a panel to give.",
+      "iframe": "Moji Editor has no embed page, so the README has no iframe of one to show.",
+      "script-tag": "Moji Editor is not published as a package, so no script tag can load it from a CDN.",
+      "esm": "Moji Editor is not published as a package and exports no module that another program could import.",
+      "bundlers": "Moji Editor is not published as a package, so there is nothing for a bundler to take in.",
+      "react": "Moji Editor is an application and gives no component that a React page could use.",
+      "vue": "Moji Editor is an application and gives no component that a Vue page could use.",
+      "svelte": "Moji Editor is an application and gives no component that a Svelte page could use.",
+      "angular": "Moji Editor is an application and gives no component that an Angular page could use.",
+      "typescript": "Moji Editor exports no functions or elements, so there are no types for another program to use.",
+      "usage-tested": "Moji Editor has no examples of use as a library; its own tests run the application in a browser.",
+      "usage-in-ci": "Moji Editor has no usage examples to run; CI already runs its unit and browser tests."
+    }
   },
   "dependencies": {
     "opentype.js": "2.0.0"
