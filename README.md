@@ -16,7 +16,7 @@ Pick a font, open a character, and drag its lines and curves on a large grid.</p
 
 <p align="center"><a href="#try-it--試してみる"><strong>Try it →</strong></a> · <a href="./docs/guides/using-the-editor.md">Using the editor</a> · <a href="./docs/guides/fonts-and-files.md">Fonts and files</a> · <a href="./CONTRIBUTING.md">Contributing</a> · <a href="./CHANGELOG.md">Changelog</a></p>
 
-<p align="center" lang="ja"><a href="#try-it--試してみる"><strong>試してみる →</strong></a> · <a href="./docs/guides/using-the-editor.md">エディターの使い方（英語）</a> · <a href="./docs/guides/fonts-and-files.md">フォントとファイル（英語）</a> · <a href="./CONTRIBUTING.md">開発への参加（英語）</a> · <a href="./CHANGELOG.md">変更履歴</a></p>
+<p align="center" lang="ja"><a href="#try-it--試してみる"><strong>試してみる →</strong></a> · <a href="./docs/guides/ja/using-the-editor.md">エディターの使い方</a> · <a href="./docs/guides/ja/fonts-and-files.md">フォントとファイル</a> · <a href="./CONTRIBUTING.md">開発への参加（英語）</a> · <a href="./CHANGELOG.md">変更履歴</a></p>
 
 ## What it does / できること
 
@@ -88,7 +88,7 @@ A change is saved about a third of a second after you make it. The editor writes
 
 `pnpm confirmed <font id>` lists the characters you have confirmed, with the lines each one replaces. Every file's format is in [Fonts and files](./docs/guides/fonts-and-files.md).
 
-`pnpm confirmed <font id>` を実行すると、決定版にした文字と、それぞれが置き換える元の線が一覧で表示されます。各ファイルの形式は[フォントとファイル（英語）](./docs/guides/fonts-and-files.md)にあります。
+`pnpm confirmed <font id>` を実行すると、決定版にした文字と、それぞれが置き換える元の線が一覧で表示されます。各ファイルの形式は[フォントとファイル](./docs/guides/ja/fonts-and-files.md)にあります。
 
 ## Keys / キー操作
 
