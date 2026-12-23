@@ -119,6 +119,11 @@ createServer((req, res) => {
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const work = parts[0] === "api" ? api(req, res, parts.slice(1), url.searchParams) : Promise.resolve(page(res, url.pathname));
   work.catch((e: Error) => json(res, { error: e.message }, 500));
-}).listen(port, "127.0.0.1", () => {
-  console.log(`Fude Glyphs: http://localhost:${port}   (edits are saved in ${EDITS})`);
-});
+})
+  .on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code !== "EADDRINUSE") throw e;
+    console.log(`Fude Glyphs is already running: http://localhost:${port}`);
+  })
+  .listen(port, "127.0.0.1", () => {
+    console.log(`Fude Glyphs: http://localhost:${port}   (edits are saved in ${EDITS})`);
+  });
