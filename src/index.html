@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fude Glyphs</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <strong class="brand">Fude Glyphs</strong>
+      <fieldset class="group" id="fonts" aria-label="Font"></fieldset>
+      <fieldset class="group" id="weights" aria-label="Weight"></fieldset>
+      <label class="check" id="link-wrap" title="When on, a change to the lines in one weight is copied to the other. Stroke widths stay separate.">
+        <input type="checkbox" id="linked" /> Same lines in both weights
+      </label>
+      <fieldset class="group" aria-label="Tool">
+        <button type="button" id="tool-select" title="Select and move points, handles and lines">Select <kbd>V</kbd></button>
+        <button type="button" id="tool-pen" title="Click to add points to a line; drag to pull a curve; Esc ends">Pen <kbd>P</kbd></button>
+      </fieldset>
+      <div class="group">
+        <button type="button" id="undo">Undo <kbd>⌘Z</kbd></button>
+        <button type="button" id="redo">Redo <kbd>⇧⌘Z</kbd></button>
+      </div>
+      <fieldset class="group" aria-label="View">
+        <button type="button" id="view-fill" title="Show the stroked shape">Shape <kbd>F</kbd></button>
+        <button type="button" id="view-built" title="Show the outline from the built font file behind the drawing">Built <kbd>B</kbd></button>
+        <button type="button" id="view-snap" title="Snap to whole units (hold Option while dragging to turn it off)">Snap <kbd>S</kbd></button>
+      </fieldset>
+      <fieldset class="group" aria-label="Zoom">
+        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-fit">Fit <kbd>0</kbd></button>
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      </fieldset>
+      <output id="status"></output>
+      <button type="button" id="revert" title="Delete this glyph's saved edit and go back to the font's own drawing">Revert glyph</button>
+    </header>
+    <main>
+      <aside id="left">
+        <input id="search" type="search" placeholder="Type a character or U+0026" aria-label="Find a character" />
+        <fieldset class="group" id="filters" aria-label="Show"></fieldset>
+        <div id="grid"></div>
+      </aside>
+      <section id="stage">
+        <svg id="canvas" role="application" aria-label="Glyph canvas"></svg>
+        <div id="glyph-title"></div>
+        <div id="readout"></div>
+      </section>
+      <aside id="right">
+        <section>
+          <h2>Glyph</h2>
+          <div id="glyph-info"></div>
+        </section>
+        <section>
+          <h2>Selection</h2>
+          <div id="sel"></div>
+        </section>
+        <section>
+          <h2>Reference angle</h2>
+          <div id="ref"></div>
+        </section>
+        <section>
+          <h2 id="strokes-title">Lines</h2>
+          <div id="strokes"></div>
+        </section>
+        <section>
+          <h2>Ghost glyphs</h2>
+          <div class="row">
+            <input id="ghosts" type="text" data-k="ghosts" placeholder="e.g. 8PR" aria-label="Characters to show as ghosts" />
+            <div class="group">
+              <button type="button" data-a="ghost-behind" id="ghost-behind">Behind</button>
+              <button type="button" data-a="ghost-beside" id="ghost-beside">Beside</button>
+            </div>
+          </div>
+        </section>
+        <details>
+          <summary>More options</summary>
+          <div class="row wrap">
+            <button type="button" data-a="round">Round all to whole units</button>
+            <button type="button" data-a="toggle-closed">Open / close the selected path</button>
+            <button type="button" data-a="reverse">Reverse the selected path</button>
+          </div>
+        </details>
+      </aside>
+    </main>
+    <footer>
+      <div id="preview-row">
+        <input id="preview-text" type="text" aria-label="Preview text" />
+        <div id="preview-scroll"><svg id="preview" aria-label="Preview"></svg></div>
+      </div>
+      <div id="keys">
+        <span><kbd>click</kbd> select</span>
+        <span><kbd>⇧ click</kbd> add to selection</span>
+        <span><kbd>drag</kbd> move · drag empty space to box-select</span>
+        <span><kbd>double-click</kbd> line: add point · point: corner ⇄ smooth</span>
+        <span><kbd>⌫</kbd> delete points</span>
+        <span><kbd>← ↑ → ↓</kbd> nudge 1 · <kbd>⇧</kbd> 10 · <kbd>⌥</kbd> 0.1</span>
+        <span><kbd>⇧ drag</kbd> point: level or upright · handle: keep its angle</span>
+        <span><kbd>⌥ drag</kbd> no snap</span>
+        <span><kbd>pinch</kbd> or <kbd>⌘ scroll</kbd> zoom · <kbd>scroll</kbd> or <kbd>space drag</kbd> pan</span>
+        <span><kbd>W</kbd> other weight</span>
+        <span><kbd>click a ghost's line</kbd> take its angle as the reference</span>
+      </div>
+    </footer>
+    <dialog id="paste">
+      <form method="dialog">
+        <h2>Paste a path</h2>
+        <p>An SVG path string, as in the font script. Lines (M L H V), curves (C S Q T) and Z are read.</p>
+        <textarea id="paste-text" rows="6" spellcheck="false" aria-label="SVG path"></textarea>
+        <p id="paste-error" role="alert"></p>
+        <div class="row">
+          <button type="button" id="paste-replace">Replace the whole glyph</button>
+          <button type="button" id="paste-add">Add as a new line</button>
+          <button type="submit">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

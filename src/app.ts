@@ -1,0 +1,1363 @@
+import * as G from "./geometry.ts";
+import * as M from "./model.ts";
+
+type FontSummary = { id: string; name: string; weights: string[]; mode: string };
+type FontDetail = {
+  id: string;
+  name: string;
+  weights: string[];
+  upm: number;
+  baseline: number;
+  mode: "skeleton" | "outline";
+  guides: { y: number; label: string }[];
+  chars: [number, string][];
+  glyphs?: Record<string, Record<string, M.GlyphData>>;
+  preview: string;
+  ghosts: string;
+};
+type Ref = { s: number; c: number; n: number };
+type SegRef = { s: number; c: number; i: number };
+type HandleRef = Ref & { which: "in" | "out" };
+type Outline = { d: string; advance: number };
+type Target =
+  | { type: "handle"; ref: HandleRef }
+  | { type: "node"; ref: Ref }
+  | { type: "seg"; ref: SegRef; t: number }
+  | { type: "ghost"; label: string; a: G.Pt; b: G.Pt };
+type Drag =
+  | { kind: "pan"; cx: number; cy: number; vx: number; vy: number }
+  | { kind: "nodes"; start: G.Pt; grab: G.Pt; base: [G.Node, G.Node][]; before: string; moved: boolean }
+  | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean }
+  | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
+  | { kind: "pen"; ref: Ref; cx: number; cy: number };
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const svg = document.getElementById("canvas") as unknown as SVGSVGElement;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+const hex = (cp: number) => cp.toString(16).toUpperCase().padStart(4, "0");
+const fmt = (v: number, digits = 1) => G.formatNumber(v, digits);
+
+let font: FontDetail;
+let weight = "";
+let key = "";
+let docs: Record<string, M.Doc> = {};
+let originals: Record<string, M.Doc> = {};
+let linked = false;
+let edits: Record<string, M.EditFile> = {};
+let sel: { nodes: Ref[]; seg: SegRef | null; handle: HandleRef | null } = { nodes: [], seg: null, handle: null };
+let active = 0;
+let pivotEnd = false;
+let reference: { label: string; angle: number; a: G.Pt; b: G.Pt } | null = null;
+let ghostText = "";
+let ghostMode: "behind" | "beside" = "beside";
+let ghostPlaced: { char: string; dx: number; doc: M.Doc }[] = [];
+let view = { x: -300, y: -200, w: 1600, h: 1100 };
+let showFill = true;
+let showBuilt = false;
+let snap = true;
+let tool: "select" | "pen" = "select";
+let pen: { s: number; c: number } | null = null;
+let undoStack: string[] = [];
+let redoStack: string[] = [];
+let drag: Drag | null = null;
+let spaceDown = false;
+let filter = "All";
+let outlineCache: Record<string, Record<string, Outline>> = {};
+let docCache = new Map<string, M.Doc>();
+let lastDown = { t: 0, x: 0, y: 0 };
+let keyOfCp = new Map<number, string>();
+let saveTimer = 0;
+let dirty = false;
+let clipN = 0;
+let opening = 0;
+
+const doc = () => docs[weight] as M.Doc;
+const contourAt = (r: { s: number; c: number }) => doc().strokes[r.s]?.contours[r.c] as G.Contour;
+const nodeAt = (r: Ref) => contourAt(r).nodes[r.n] as G.Node;
+const isBold = (w: string) => w === "Bold";
+const sameRef = (a: Ref, b: Ref) => a.s === b.s && a.c === b.c && a.n === b.n;
+
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.json();
+}
+
+async function ensureOutlines(w: string, keys: string[]) {
+  outlineCache[w] ??= {};
+  const cache = outlineCache[w];
+  const need = [...new Set(keys)].filter((k) => !(k in cache));
+  if (!need.length) return;
+  const got = await getJson<Record<string, Outline>>(
+    `/api/fonts/${font.id}/${w}/outlines?baseline=${font.baseline}&keys=${need.join(",")}`,
+  );
+  for (const k of need) cache[k] = got[k] ?? { d: "", advance: 0 };
+}
+
+function originalDoc(w: string, k: string): M.Doc | null {
+  const g = font.glyphs?.[w]?.[k];
+  if (g?.strokes) return M.docFromGlyph(g);
+  const o = outlineCache[w]?.[k];
+  return o ? M.docFromOutline(o.d, o.advance) : null;
+}
+
+function effectiveDoc(w: string, k: string): M.Doc | null {
+  if (k === key && docs[w]) return docs[w];
+  const id = `${w}/${k}`;
+  let found = docCache.get(id);
+  if (!found) {
+    const e = edits[`${k}-${w}`];
+    found = (e ? M.docFromEdit(e) : originalDoc(w, k)) ?? undefined;
+    if (found) docCache.set(id, found);
+  }
+  return found ?? null;
+}
+
+function fitFor(w: string, k: string): { sy: number; ty: number } | null {
+  if (font.mode !== "skeleton" || !isBold(w) || !font.weights.includes("Regular")) return null;
+  const r = effectiveDoc("Regular", k);
+  const b = effectiveDoc(w, k);
+  return r && b ? M.boldFit(r, b) : null;
+}
+
+function strokesMarkup(d: M.Doc): string {
+  let out = "";
+  for (const s of d.strokes) {
+    const path = G.serialisePath(s.contours);
+    if (!path) continue;
+    let clip = "";
+    if (s.trim) {
+      const id = `clip${clipN++}`;
+      out += `<clipPath id="${id}"><rect x="-99999" y="${s.trim[0]}" width="199998" height="${s.trim[1] - s.trim[0]}"/></clipPath>`;
+      clip = ` clip-path="url(#${id})"`;
+    }
+    out +=
+      s.width > 0
+        ? `<path class="ink" d="${path}" style="stroke-width:${s.width}" stroke-linecap="butt" stroke-linejoin="round"${clip}/>`
+        : `<path class="ink filled" d="${path}"${clip}/>`;
+  }
+  return out;
+}
+
+const unit = () => view.w / Math.max(1, svg.clientWidth);
+
+function segPath(a: G.Node, b: G.Node): string {
+  if (G.isLine(a, b)) return `M${a.x} ${a.y}L${b.x} ${b.y}`;
+  const c1 = a.out ?? a;
+  const c2 = b.in ?? b;
+  return `M${a.x} ${a.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${b.x} ${b.y}`;
+}
+
+function nodeCount(): number {
+  let n = 0;
+  for (const s of doc().strokes) for (const c of s.contours) n += c.nodes.length;
+  return n;
+}
+
+function handleShown(r: Ref): boolean {
+  if (nodeCount() <= 60) return true;
+  return sel.nodes.some((q) => {
+    if (q.s !== r.s || q.c !== r.c) return false;
+    const len = contourAt(q).nodes.length;
+    const gap = Math.abs(q.n - r.n);
+    return gap <= 1 || gap === len - 1;
+  });
+}
+
+function renderCanvas() {
+  const d = docs[weight];
+  if (!d) return;
+  const u = unit();
+  const x0 = view.x;
+  const x1 = view.x + view.w;
+  const y0 = view.y;
+  const y1 = view.y + view.h;
+  let out = "";
+  const minor = [1, 5, 10, 50, 100, 500, 1000, 5000].find((s) => s / u >= 9) ?? 5000;
+  let g1 = "";
+  let g2 = "";
+  for (let x = Math.ceil(x0 / minor) * minor; x <= x1; x += minor) {
+    if (x % (minor * 10) === 0) g2 += `M${x} ${y0}V${y1}`;
+    else g1 += `M${x} ${y0}V${y1}`;
+  }
+  for (let y = Math.ceil(y0 / minor) * minor; y <= y1; y += minor) {
+    if (y % (minor * 10) === 0) g2 += `M${x0} ${y}H${x1}`;
+    else g1 += `M${x0} ${y}H${x1}`;
+  }
+  out += `<path class="g1" d="${g1}"/><path class="g2" d="${g2}"/>`;
+  const fs = 11 * u;
+  font.guides.forEach((g, i) => {
+    out += `<line class="guide" x1="${x0}" x2="${x1}" y1="${g.y}" y2="${g.y}"/>`;
+    out += `<text x="${x0 + (8 + (i % 2) * 120) * u}" y="${g.y - 3 * u}" font-size="${fs}">${esc(g.label)}</text>`;
+  });
+  const metrics = M.docMetrics(d);
+  const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
+  const right = left + metrics.advance;
+  out += `<line class="metric" x1="${left}" x2="${left}" y1="${y0}" y2="${y1}"/><line class="metric" x1="${right}" x2="${right}" y1="${y0}" y2="${y1}"/>`;
+  out += `<text class="m" x="${left + 4 * u}" y="${y0 + 44 * u}" font-size="${fs}">left edge</text>`;
+  out += `<text class="m" x="${right + 4 * u}" y="${y0 + 44 * u}" font-size="${fs}">advance ${metrics.advance}</text>`;
+
+  ghostPlaced = [];
+  let cursor = right;
+  for (const ch of ghostText) {
+    const k = keyOfCp.get(ch.codePointAt(0) as number);
+    const gd = k && k !== key ? effectiveDoc(weight, k) : null;
+    if (!gd) continue;
+    const gm = M.docMetrics(gd);
+    const dx = ghostMode === "behind" ? 0 : cursor + gm.shift;
+    if (ghostMode === "beside") cursor += gm.advance;
+    ghostPlaced.push({ char: ch, dx, doc: gd });
+    out += `<g class="ghost" transform="translate(${dx} 0)">${strokesMarkup(gd)}`;
+    for (const s of gd.strokes) out += `<path class="cl" d="${G.serialisePath(s.contours)}"/>`;
+    out += "</g>";
+    if (ghostMode === "beside" && gm.box)
+      out += `<text class="gh" x="${dx + gm.box.x0}" y="${y0 + 44 * u}" font-size="${fs}">${esc(ch)}</text>`;
+  }
+
+  if (showBuilt && d.mode === "skeleton") {
+    const o = outlineCache[weight]?.[key];
+    const g = font.glyphs?.[weight]?.[key];
+    if (o?.d && g) {
+      const [sy, ty] = g.fitY ?? [1, 0];
+      out += `<path class="built" transform="matrix(1 0 0 ${1 / sy} ${-(g.shift ?? 0)} ${-ty / sy})" d="${o.d}"/>`;
+    }
+  }
+
+  if (showFill) out += strokesMarkup(d);
+  d.strokes.forEach((s, si) => {
+    out += `<path class="cl${si === active || d.strokes.length === 1 ? "" : " dim"}" d="${G.serialisePath(s.contours)}"/>`;
+  });
+  const act = d.strokes[active];
+  if (act?.trim)
+    for (const [i, y] of act.trim.entries()) {
+      out += `<line class="trimline" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
+      out += `<text class="t" x="${x1 - 120 * u}" y="${y - 3 * u}" font-size="${fs}">cut ${i ? "bottom" : "top"} ${y}</text>`;
+    }
+  if (reference) out += `<path class="refmark" d="M${reference.a.x} ${reference.a.y}L${reference.b.x} ${reference.b.y}"/>`;
+  if (sel.seg) {
+    const c = contourAt(sel.seg);
+    if (c && sel.seg.i < G.segmentCount(c)) {
+      const [a, b] = G.segmentNodes(c, sel.seg.i);
+      const mid = G.pointOnSegment(a, b, 0.5);
+      out += `<path class="segsel" d="${segPath(a, b)}"/>`;
+      out += `<text class="t" x="${mid.x + 10 * u}" y="${mid.y - 8 * u}" font-size="${fs * 1.2}">${fmt(G.lineAngle(a, b))}°</text>`;
+    }
+  }
+  const r = 4 * u;
+  let handles = "";
+  let points = "";
+  d.strokes.forEach((s, si) => {
+    s.contours.forEach((c, ci) => {
+      c.nodes.forEach((n, ni) => {
+        const ref = { s: si, c: ci, n: ni };
+        const isSel = sel.nodes.some((q) => sameRef(q, ref));
+        if (handleShown(ref))
+          for (const which of ["in", "out"] as const) {
+            const h = n[which];
+            if (!h) continue;
+            const hs = sel.handle && sameRef(sel.handle, ref) && sel.handle.which === which;
+            handles += `<line class="hl" x1="${n.x}" y1="${n.y}" x2="${h.x}" y2="${h.y}"/><circle class="h${hs ? " sel" : ""}" cx="${h.x}" cy="${h.y}" r="${r * 0.85}"/>`;
+          }
+        points += n.smooth
+          ? `<circle class="pt${isSel ? " sel" : ""}" cx="${n.x}" cy="${n.y}" r="${r * 1.15}"/>`
+          : `<rect class="pt${isSel ? " sel" : ""}" x="${n.x - r}" y="${n.y - r}" width="${2 * r}" height="${2 * r}"/>`;
+      });
+    });
+  });
+  out += handles + points;
+  if (drag?.kind === "marquee") {
+    const m = drag;
+    out += `<rect class="marquee" x="${Math.min(m.start.x, m.end.x)}" y="${Math.min(m.start.y, m.end.y)}" width="${Math.abs(m.end.x - m.start.x)}" height="${Math.abs(m.end.y - m.start.y)}"/>`;
+  }
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+  svg.innerHTML = out;
+}
+
+function renderPreview() {
+  const text = $<HTMLInputElement>("preview-text").value;
+  const rows = font.weights;
+  const rowH = font.upm * 1.25;
+  const top = -font.upm * 0.16;
+  let out = "";
+  let widest = 0;
+  const missing: Record<string, string[]> = {};
+  rows.forEach((w, ri) => {
+    let x = font.upm * 1.1;
+    let part = "";
+    for (const ch of text) {
+      const k = keyOfCp.get(ch.codePointAt(0) as number);
+      if (!k) {
+        x += font.upm * 0.3;
+        continue;
+      }
+      const gd = effectiveDoc(w, k);
+      if (!gd) {
+        missing[w] ??= [];
+        missing[w].push(k);
+        continue;
+      }
+      const m = M.docMetrics(gd);
+      const fit = fitFor(w, k);
+      part += `<g transform="translate(${x + m.shift} 0)${fit ? ` matrix(1 0 0 ${fit.sy} 0 ${fit.ty})` : ""}">${strokesMarkup(gd)}</g>`;
+      x += m.advance;
+    }
+    out += `<g transform="translate(0 ${ri * rowH})"><text x="0" y="${font.baseline}" style="font-size:${font.upm * 0.26}px">${esc(w)}</text>${part}</g>`;
+    widest = Math.max(widest, x);
+  });
+  const p = $("preview") as unknown as SVGSVGElement;
+  const height = rows.length * rowH;
+  p.setAttribute("viewBox", `0 ${top} ${widest} ${height}`);
+  p.style.width = `${(widest / height) * 92}px`;
+  p.innerHTML = out;
+  const wanted = Object.entries(missing);
+  if (wanted.length) Promise.all(wanted.map(([w, keys]) => ensureOutlines(w, keys))).then(renderPreview);
+}
+
+function numField(k: string, label: string, value: number | string, attrs = ""): string {
+  return `<label>${label}<input type="number" step="any" data-k="${k}" value="${value}" ${attrs}/></label>`;
+}
+
+function selectionHtml(): string {
+  const d = doc();
+  if (sel.seg && contourAt(sel.seg) && sel.seg.i < G.segmentCount(contourAt(sel.seg))) {
+    const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+    const line = G.isLine(a, b);
+    let out = `<div><b>${line ? "Straight line" : "Curve"}</b> from ${fmt(a.x)}, ${fmt(a.y)} to ${fmt(b.x)}, ${fmt(b.y)}</div>`;
+    out += `<div class="fields">${numField("seg-a", line ? "Angle °" : "Angle ° (end to end)", fmt(G.lineAngle(a, b), 2))}${numField("seg-l", "Length", fmt(G.dist(a, b), 2))}</div>`;
+    if (!line) {
+      const t0 = G.tangentOnSegment(a, b, 0);
+      const t1 = G.tangentOnSegment(a, b, 1);
+      out += `<div class="note">Leaves at ${fmt(G.lineAngle({ x: 0, y: 0 }, t0), 1)}°, arrives at ${fmt(G.lineAngle({ x: 0, y: 0 }, t1), 1)}°. Click a point to type its handle angles.</div>`;
+    }
+    out += `<div class="fields">Typing moves the <div class="group"><button type="button" data-a="pivot-start" class="${pivotEnd ? "" : "on"}">end point</button><button type="button" data-a="pivot-end" class="${pivotEnd ? "on" : ""}">start point</button></div></div>`;
+    out += `<div class="fields"><button type="button" data-a="line" ${line ? "disabled" : ""}>Make straight</button><button type="button" data-a="curve" ${line ? "" : "disabled"}>Make curved</button><button type="button" data-a="add-mid">Add a point</button></div>`;
+    out += `<div class="note">0° is level, 90° is upright; angles run 0 to 180.</div>`;
+    return out;
+  }
+  if (sel.nodes.length === 1) {
+    const n = nodeAt(sel.nodes[0] as Ref);
+    if (!n) return "";
+    let out = `<div class="fields">${numField("x", "X", fmt(n.x, 2))}${numField("y", "Y", fmt(n.y, 2))}<div class="group"><button type="button" data-a="corner" class="${n.smooth ? "" : "on"}">Corner</button><button type="button" data-a="smooth" class="${n.smooth ? "on" : ""}">Smooth</button></div></div>`;
+    for (const which of ["in", "out"] as const) {
+      const h = n[which];
+      if (!h) continue;
+      out += `<div class="fields"><b>${which === "in" ? "Handle in" : "Handle out"}</b>${numField(`${which}-a`, "Angle °", fmt(G.lineAngle(n, h), 2))}${numField(`${which}-l`, "Length", fmt(G.dist(n, h), 2))}</div>`;
+    }
+    out += `<div class="fields"><button type="button" data-a="del">Delete point</button></div>`;
+    return out;
+  }
+  if (sel.nodes.length > 1)
+    return `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button></div>`;
+  return `<div class="note">Click a point, a handle or a line${d.strokes.length ? "" : " (this glyph is empty: use the Pen or paste a path)"}. Drag across empty space to select several points.</div>`;
+}
+
+function renderInspector() {
+  const d = docs[weight];
+  if (!d) return;
+  const keep = (document.activeElement as HTMLElement | null)?.dataset?.k;
+  const cps = font.chars.filter((c) => c[1] === key).map((c) => c[0]);
+  const own = Number.parseInt(key, 16);
+  const also = cps.filter((c) => c !== own);
+  const m = M.docMetrics(d);
+  let info = `<div class="row"><div class="big" style="font-family:'${fontFamily(weight)}'">${esc(String.fromCodePoint(own))}</div><div><b>U+${key}</b> · ${esc(font.name)} ${esc(weight)} · ${d.mode === "skeleton" ? "centre lines" : "outline"}`;
+  if (also.length)
+    info += `<div class="note">Also used for ${also
+      .slice(0, 6)
+      .map((c) => `${esc(String.fromCodePoint(c))} U+${hex(c)}`)
+      .join(", ")}${also.length > 6 ? "…" : ""}</div>`;
+  info += "</div></div>";
+  if (d.mode === "skeleton") {
+    info += `<div class="fields">${numField("side-l", "Left space", d.sides[0])}${numField("side-r", "Right space", d.sides[1])}</div>`;
+    info += `<div class="fields">${numField("advance", "Advance", d.advance ?? "", `placeholder="${m.advance} auto"`)}<span class="note">empty = from the shape</span></div>`;
+    if (d.strokes.some((s) => s.m))
+      info += `<div class="note">The font script scales, flips or reuses these lines from another glyph. The saved file also gives each line mapped back to the script's own coordinates (sourceD).</div>`;
+    const fit = fitFor(weight, key);
+    if (fit && Math.abs(fit.sy - 1) > 0.0005)
+      info += `<div class="note">The build squeezes this Bold glyph to Regular's height (× ${fmt(fit.sy, 3)}). The canvas shows it before the squeeze, the preview text after.</div>`;
+  } else {
+    info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
+  }
+  $("glyph-info").innerHTML = info;
+  $("sel").innerHTML = selectionHtml();
+
+  const canApply = Boolean(reference && (sel.seg || sel.handle));
+  $("ref").innerHTML =
+    `<div>${reference ? `<b>${fmt(reference.angle, 2)}°</b> from ${esc(reference.label)}` : '<span class="note">None yet. Click a line of a ghost glyph, or select a line here and press "Use selected".</span>'}</div>` +
+    `<div class="fields"><button type="button" data-a="use-ref" ${sel.seg ? "" : "disabled"}>Use selected</button><button type="button" data-a="apply-ref" ${canApply ? "" : "disabled"}>Apply to selected ${sel.handle ? "handle" : "line"}</button></div>`;
+
+  $("strokes-title").textContent = d.mode === "skeleton" ? "Lines and stroke widths" : "Outline";
+  let st = "";
+  d.strokes.forEach((s, i) => {
+    st += `<div class="stroke${i === active ? " on" : ""}"><div class="fields">`;
+    if (d.mode === "skeleton") {
+      st += `<button type="button" data-a="stroke:${i}" class="${i === active ? "on" : ""}">Line ${i + 1}</button>`;
+      st += numField(`w:${i}`, "Width", s.width, 'min="0"');
+      if (isBold(weight) && s.weight && s.width !== s.weight)
+        st += `<span class="note">${s.weight} × ${fmt(s.gain ?? s.width / s.weight, 3)}</span>`;
+      st += `</div><div class="fields"><label><input type="checkbox" data-k="trim:${i}" ${s.trim ? "checked" : ""}/>Cut flat at</label>`;
+      if (s.trim)
+        st += `${numField(`t0:${i}`, "top", s.trim[0], 'class="narrow"')}${numField(`t1:${i}`, "bottom", s.trim[1], 'class="narrow"')}`;
+      st += `</div><div class="fields"><button type="button" data-a="del-stroke:${i}" title="Delete this line">Delete line</button>`;
+    }
+    st += `<button type="button" data-a="copy:${i}">Copy path</button></div>`;
+    st += `<textarea data-k="d:${i}" rows="${d.mode === "skeleton" ? 3 : 4}" spellcheck="false" aria-label="Path of line ${i + 1}">${esc(G.serialisePath(s.contours))}</textarea></div>`;
+  });
+  st += `<div class="fields">${d.mode === "skeleton" ? '<button type="button" data-a="new-stroke">New line (pen)</button>' : ""}<button type="button" data-a="paste">Paste a path…</button>${d.strokes.length > 1 ? '<button type="button" data-a="copy-all">Copy all</button>' : ""}</div>`;
+  $("strokes").innerHTML = st;
+  if (keep) (document.querySelector(`#right [data-k="${keep}"]`) as HTMLElement | null)?.focus();
+}
+
+function renderChrome() {
+  if (!key) return;
+  for (const b of $("weights").querySelectorAll("button")) b.classList.toggle("on", b.dataset.w === weight);
+  $("tool-select").classList.toggle("on", tool === "select");
+  $("tool-pen").classList.toggle("on", tool === "pen");
+  $("view-fill").classList.toggle("on", showFill);
+  $("view-built").classList.toggle("on", showBuilt);
+  $("view-built").hidden = font.mode !== "skeleton";
+  $("view-snap").classList.toggle("on", snap);
+  $("ghost-behind").classList.toggle("on", ghostMode === "behind");
+  $("ghost-beside").classList.toggle("on", ghostMode === "beside");
+  $<HTMLButtonElement>("undo").disabled = !undoStack.length;
+  $<HTMLButtonElement>("redo").disabled = !redoStack.length;
+  $<HTMLInputElement>("linked").checked = linked;
+  $("link-wrap").hidden = font.weights.length < 2;
+  const edited = font.weights.some((w) => edits[`${key}-${w}`]);
+  $<HTMLButtonElement>("revert").disabled = !edited && !dirty;
+  svg.classList.toggle("pen", tool === "pen");
+  svg.classList.toggle("pan", spaceDown);
+  const own = Number.parseInt(key, 16);
+  $("glyph-title").textContent = `${String.fromCodePoint(own)}  U+${key}  ·  ${font.name} ${weight}`;
+  for (const c of $("grid").querySelectorAll<HTMLElement>(".cell")) {
+    c.classList.toggle("on", c.dataset.key === key);
+    c.classList.toggle(
+      "edited",
+      font.weights.some((w) => edits[`${c.dataset.key}-${w}`]),
+    );
+  }
+}
+
+function renderAll() {
+  renderCanvas();
+  renderInspector();
+  renderPreview();
+  renderChrome();
+}
+
+const snapshot = () => JSON.stringify({ docs, linked, active });
+
+function pushUndo(before = snapshot()) {
+  undoStack.push(before);
+  if (undoStack.length > 300) undoStack.shift();
+  redoStack = [];
+}
+
+function restore(s: string) {
+  const v = JSON.parse(s);
+  docs = v.docs;
+  linked = v.linked;
+  active = v.active;
+  sel = { nodes: [], seg: null, handle: null };
+  pen = null;
+  markDirty();
+  renderAll();
+}
+
+function markDirty() {
+  dirty = true;
+  $("status").textContent = "Saving…";
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveNow, 350);
+}
+
+/** Call after every change to the current glyph. */
+function touch() {
+  const d = doc();
+  if (active >= d.strokes.length) active = Math.max(0, d.strokes.length - 1);
+  if (linked) for (const w of font.weights) if (w !== weight && docs[w]) M.copyLines(d, docs[w], isBold(w));
+  markDirty();
+  renderAll();
+}
+
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!dirty) return;
+  dirty = false;
+  const k = key;
+  const own = Number.parseInt(k, 16);
+  const stamp = new Date().toISOString();
+  const jobs: Promise<unknown>[] = [];
+  for (const w of font.weights) {
+    const d = docs[w];
+    const o = originals[w];
+    if (!d || !o) continue;
+    const unchanged = JSON.stringify(d) === JSON.stringify(o);
+    if (unchanged && !edits[`${k}-${w}`]) continue;
+    const file = M.docToEdit(
+      d,
+      o,
+      {
+        font: font.id,
+        weight: w,
+        codepoint: k,
+        char: String.fromCodePoint(own),
+        linked,
+        space: { unitsPerEm: font.upm, baseline: font.baseline, yDown: true },
+      },
+      stamp,
+    );
+    edits[`${k}-${w}`] = file;
+    const body = JSON.stringify(file);
+    jobs.push(
+      getJson(`/api/edits/${font.id}/${k}-${w}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body,
+        keepalive: body.length < 60000,
+      }),
+    );
+  }
+  try {
+    await Promise.all(jobs);
+    if (!dirty)
+      $("status").textContent = jobs.length ? `Saved ${new Date().toLocaleTimeString()} · edits/${font.id}/${k}-${weight}.json` : "";
+  } catch (e) {
+    $("status").textContent = `Could not save: ${(e as Error).message}`;
+  }
+  renderChrome();
+}
+
+function fitView() {
+  const d = doc();
+  const m = M.docMetrics(d);
+  const left = d.mode === "outline" ? 0 : m.box ? m.box.x0 - d.sides[0] : 0;
+  let box: G.Box = { x0: left, y0: 0, x1: left + Math.max(m.advance, font.upm * 0.3), y1: font.baseline };
+  box = G.unionBox(box, m.box) as G.Box;
+  const pad = font.upm * 0.16;
+  const w = box.x1 - box.x0 + pad * 2;
+  const h = box.y1 - box.y0 + pad * 2;
+  const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
+  const vw = Math.max(w, h * aspect);
+  const vh = vw / aspect;
+  const besideGhosts = ghostMode === "beside" && ghostText.trim() !== "";
+  view = { x: besideGhosts ? box.x0 - pad : (box.x0 + box.x1) / 2 - vw / 2, y: (box.y0 + box.y1) / 2 - vh / 2, w: vw, h: vh };
+}
+
+function zoom(factor: number, at?: G.Pt) {
+  const c = at ?? { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+  const w = Math.min(font.upm * 40, Math.max(font.upm * 0.02, view.w * factor));
+  const f = w / view.w;
+  view = { x: c.x - (c.x - view.x) * f, y: c.y - (c.y - view.y) * f, w, h: view.h * f };
+  renderCanvas();
+}
+
+async function openGlyph(k: string) {
+  await saveNow();
+  const turn = ++opening;
+  const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
+  if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
+  if (turn !== opening) return;
+  key = k;
+  docs = {};
+  originals = {};
+  for (const w of font.weights) {
+    const o = originalDoc(w, k);
+    if (!o) continue;
+    originals[w] = o;
+    const e = edits[`${k}-${w}`];
+    docs[w] = e ? M.docFromEdit(e) : M.cloneDoc(o);
+  }
+  if (!docs[weight]) weight = font.weights.find((w) => docs[w]) ?? weight;
+  const saved = font.weights.map((w) => edits[`${k}-${w}`]).find(Boolean);
+  const [first, second] = font.weights.map((w) => originals[w]);
+  linked = saved ? saved.linked : Boolean(first && second && first.mode === "skeleton" && M.sameLines(first, second));
+  sel = { nodes: [], seg: null, handle: null };
+  active = 0;
+  pen = null;
+  undoStack = [];
+  redoStack = [];
+  dirty = false;
+  docCache = new Map();
+  $("status").textContent = saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "";
+  history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
+  fitView();
+  renderAll();
+  $("grid").querySelector(".cell.on")?.scrollIntoView({ block: "nearest" });
+}
+
+const fontFamily = (w: string) => `fude-${font.id}-${w}`;
+
+function block(cp: number): string {
+  if ((cp >= 0x20 && cp <= 0x24f) || (cp >= 0x1e00 && cp <= 0x1eff) || (cp >= 0xfb00 && cp <= 0xfb06)) return "Latin";
+  if ((cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0x31f0 && cp <= 0x31ff) || (cp >= 0xff61 && cp <= 0xff9f)) return "Kana";
+  return "Other";
+}
+
+function renderGrid() {
+  const present = new Set(font.chars.map((c) => block(c[0])));
+  const names = ["All", ...["Latin", "Kana", "Other"].filter((b) => present.has(b) && present.size > 1), "Edited"];
+  $("filters").innerHTML = names
+    .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}">${n}</button>`)
+    .join("");
+  const shown = font.chars.filter(([cp, k]) => {
+    if (filter === "All") return true;
+    if (filter === "Edited") return font.weights.some((w) => edits[`${k}-${w}`]);
+    return block(cp) === filter;
+  });
+  $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
+  $("grid").innerHTML = shown
+    .filter(([cp]) => cp > 0x20 && cp !== 0xa0 && cp !== 0x3000)
+    .map(([cp, k]) => `<button type="button" class="cell" data-key="${k}" title="U+${hex(cp)}">${esc(String.fromCodePoint(cp))}</button>`)
+    .join("");
+  renderChrome();
+}
+
+async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
+  if (font) await saveNow();
+  [font, edits] = await Promise.all([getJson<FontDetail>(`/api/fonts/${id}`), getJson<Record<string, M.EditFile>>(`/api/edits/${id}`)]);
+  outlineCache = {};
+  docCache = new Map();
+  keyOfCp = new Map(font.chars);
+  weight = wantWeight && font.weights.includes(wantWeight) ? wantWeight : (font.weights[0] as string);
+  for (const w of font.weights) {
+    const face = new FontFace(fontFamily(w), `url(/api/fonts/${font.id}/${w}/file)`);
+    document.fonts.add(face);
+    face.load().catch(() => {});
+  }
+  for (const b of $("fonts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.font === id);
+  $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
+  ghostText = font.ghosts;
+  $<HTMLInputElement>("ghosts").value = ghostText;
+  $<HTMLInputElement>("preview-text").value = font.preview || "ABC abc 123";
+  filter = "All";
+  reference = null;
+  renderGrid();
+  const start =
+    wantKey && font.chars.some((c) => c[1] === wantKey)
+      ? wantKey
+      : (keyOfCp.get(0x26) ?? keyOfCp.get(0x41) ?? (font.chars.find((c) => c[0] > 0x20)?.[1] as string));
+  await openGlyph(start);
+}
+
+function setWeight(w: string) {
+  if (!docs[w] || w === weight) return;
+  weight = w;
+  if (!linked) sel = { nodes: [], seg: null, handle: null };
+  pen = null;
+  active = Math.min(active, doc().strokes.length - 1);
+  history.replaceState(null, "", `#${font.id}/${weight}/${key}`);
+  $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
+  if (showBuilt) ensureOutlines(weight, [key]).then(renderCanvas);
+  renderAll();
+}
+
+function toDesign(e: { clientX: number; clientY: number }): G.Pt {
+  const r = svg.getBoundingClientRect();
+  return { x: view.x + ((e.clientX - r.left) * view.w) / r.width, y: view.y + ((e.clientY - r.top) * view.h) / r.height };
+}
+
+function hitTest(p: G.Pt): Target | null {
+  const u = unit();
+  const d = doc();
+  let best: Target | null = null;
+  let bestDist = 8 * u;
+  d.strokes.forEach((s, si) => {
+    s.contours.forEach((c, ci) => {
+      c.nodes.forEach((n, ni) => {
+        const ref = { s: si, c: ci, n: ni };
+        if (!handleShown(ref)) return;
+        for (const which of ["in", "out"] as const) {
+          const h = n[which];
+          if (h && G.dist(h, p) < bestDist) {
+            bestDist = G.dist(h, p);
+            best = { type: "handle", ref: { ...ref, which } };
+          }
+        }
+      });
+    });
+  });
+  if (best) return best;
+  d.strokes.forEach((s, si) => {
+    s.contours.forEach((c, ci) => {
+      c.nodes.forEach((n, ni) => {
+        if (G.dist(n, p) < bestDist) {
+          bestDist = G.dist(n, p);
+          best = { type: "node", ref: { s: si, c: ci, n: ni } };
+        }
+      });
+    });
+  });
+  if (best) return best;
+  bestDist = 7 * u;
+  d.strokes.forEach((s, si) => {
+    const hit = G.nearestOnContours(s.contours, p);
+    if (hit && hit.dist < bestDist) {
+      bestDist = hit.dist;
+      best = { type: "seg", ref: { s: si, c: hit.contour, i: hit.segment }, t: hit.t };
+    }
+  });
+  if (best) return best;
+  for (const g of ghostPlaced)
+    for (const s of g.doc.strokes) {
+      const hit = G.nearestOnContours(s.contours, { x: p.x - g.dx, y: p.y });
+      if (!hit || hit.dist >= bestDist) continue;
+      bestDist = hit.dist;
+      const [a, b] = G.segmentNodes(s.contours[hit.contour] as G.Contour, hit.segment);
+      if (G.isLine(a, b)) {
+        best = { type: "ghost", label: `${g.char} (straight line)`, a: { x: a.x + g.dx, y: a.y }, b: { x: b.x + g.dx, y: b.y } };
+      } else {
+        const t = G.tangentOnSegment(a, b, hit.t);
+        const len = 40 * u;
+        best = {
+          type: "ghost",
+          label: `${g.char} (curve, where clicked)`,
+          a: { x: hit.x + g.dx - t.x * len, y: hit.y - t.y * len },
+          b: { x: hit.x + g.dx + t.x * len, y: hit.y + t.y * len },
+        };
+      }
+    }
+  return best;
+}
+
+function snapPt(p: G.Pt, off: boolean): G.Pt {
+  return snap && !off ? { x: Math.round(p.x), y: Math.round(p.y) } : p;
+}
+
+function newStroke(): M.Stroke {
+  const d = doc();
+  const like = d.strokes[active] ?? d.strokes[0];
+  const width = like ? like.width : d.mode === "outline" ? 0 : isBold(weight) ? 195 : 150;
+  return {
+    contours: [],
+    weight: like ? like.weight : d.mode === "outline" ? 0 : 150,
+    gain: like ? like.gain : null,
+    width,
+    trim: like?.trim ? [...like.trim] : null,
+    m: null,
+  };
+}
+
+function endPen() {
+  if (pen) {
+    const s = doc().strokes[pen.s];
+    const c = s?.contours[pen.c];
+    if (s && c && c.nodes.length < 2) s.contours.splice(pen.c, 1);
+    pen = null;
+    sel = { nodes: [], seg: null, handle: null };
+    touch();
+  }
+}
+
+function penDown(p: G.Pt, e: PointerEvent) {
+  const d = doc();
+  const hit = hitTest(p);
+  const q = snapPt(p, e.altKey);
+  if (!pen && hit?.type === "node") {
+    const c = contourAt(hit.ref);
+    if (!c.closed && (hit.ref.n === 0 || hit.ref.n === c.nodes.length - 1)) {
+      pushUndo();
+      if (hit.ref.n === 0 && c.nodes.length > 1) G.reverseContour(c);
+      pen = { s: hit.ref.s, c: hit.ref.c };
+      active = hit.ref.s;
+      sel = { nodes: [{ ...pen, n: c.nodes.length - 1 }], seg: null, handle: null };
+      touch();
+      return;
+    }
+  }
+  pushUndo();
+  if (pen) {
+    const c = contourAt(pen);
+    if (hit?.type === "node" && hit.ref.s === pen.s && hit.ref.c === pen.c && hit.ref.n === 0 && c.nodes.length > 1) {
+      c.closed = true;
+      pen = null;
+      sel = { nodes: [], seg: null, handle: null };
+      touch();
+      return;
+    }
+    c.nodes.push({ x: q.x, y: q.y, in: null, out: null, smooth: false });
+  } else {
+    if (!d.strokes.length) d.strokes.push(newStroke());
+    active = Math.min(active, d.strokes.length - 1);
+    const s = d.strokes[active] as M.Stroke;
+    s.contours.push({ nodes: [{ x: q.x, y: q.y, in: null, out: null, smooth: false }], closed: false });
+    pen = { s: active, c: s.contours.length - 1 };
+  }
+  const ref = { ...pen, n: contourAt(pen).nodes.length - 1 };
+  sel = { nodes: [ref], seg: null, handle: null };
+  drag = { kind: "pen", ref, cx: e.clientX, cy: e.clientY };
+  touch();
+}
+
+function doubleClick(hit: Target) {
+  if (hit.type === "node") {
+    pushUndo();
+    G.setSmooth(contourAt(hit.ref), hit.ref.n, !nodeAt(hit.ref).smooth);
+    sel = { nodes: [hit.ref], seg: null, handle: null };
+    touch();
+  } else if (hit.type === "seg") {
+    pushUndo();
+    const c = contourAt(hit.ref);
+    const n = G.insertNode(c, hit.ref.i, hit.t);
+    if (snap) {
+      const node = c.nodes[n] as G.Node;
+      G.moveNode(node, Math.round(node.x) - node.x, Math.round(node.y) - node.y);
+    }
+    sel = { nodes: [{ s: hit.ref.s, c: hit.ref.c, n }], seg: null, handle: null };
+    touch();
+  }
+}
+
+function readout(p: G.Pt, extra = "") {
+  $("readout").textContent = `x ${fmt(p.x, 0)}  y ${fmt(p.y, 0)}${extra}`;
+}
+
+svg.addEventListener("pointerdown", (e) => {
+  if (e.button === 2 || !docs[weight]) return;
+  (document.activeElement as HTMLElement | null)?.blur();
+  svg.setPointerCapture(e.pointerId);
+  const p = toDesign(e);
+  if (e.button === 1 || spaceDown) {
+    drag = { kind: "pan", cx: e.clientX, cy: e.clientY, vx: view.x, vy: view.y };
+    return;
+  }
+  if (tool === "pen") return penDown(p, e);
+  const hit = hitTest(p);
+  const twice = e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
+  lastDown = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+  if (twice && hit && (hit.type === "node" || hit.type === "seg")) return doubleClick(hit);
+  if (!hit) {
+    if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
+    drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
+  } else if (hit.type === "ghost") {
+    reference = { label: hit.label, angle: G.lineAngle(hit.a, hit.b), a: hit.a, b: hit.b };
+  } else if (hit.type === "handle") {
+    const n = nodeAt(hit.ref);
+    const h = n[hit.ref.which] as G.Pt;
+    const len = G.dist(n, h) || 1;
+    sel = { nodes: [{ s: hit.ref.s, c: hit.ref.c, n: hit.ref.n }], seg: null, handle: hit.ref };
+    active = hit.ref.s;
+    drag = { kind: "handle", ref: hit.ref, dir: { x: (h.x - n.x) / len, y: (h.y - n.y) / len }, before: snapshot(), moved: false };
+  } else {
+    let grab: G.Pt;
+    if (hit.type === "node") {
+      const already = sel.nodes.some((q) => sameRef(q, hit.ref));
+      if (e.shiftKey) sel.nodes = already ? sel.nodes.filter((q) => !sameRef(q, hit.ref)) : [...sel.nodes, hit.ref];
+      else if (!already) sel.nodes = [hit.ref];
+      sel.seg = null;
+      sel.handle = null;
+      grab = { ...nodeAt(hit.ref) };
+      active = hit.ref.s;
+    } else {
+      const c = contourAt(hit.ref);
+      sel = {
+        nodes: [
+          { s: hit.ref.s, c: hit.ref.c, n: hit.ref.i },
+          { s: hit.ref.s, c: hit.ref.c, n: (hit.ref.i + 1) % c.nodes.length },
+        ],
+        seg: hit.ref,
+        handle: null,
+      };
+      grab = { ...(c.nodes[hit.ref.i] as G.Node) };
+      active = hit.ref.s;
+    }
+    const base = sel.nodes.map((r): [G.Node, G.Node] => [nodeAt(r), structuredClone(nodeAt(r))]);
+    drag = { kind: "nodes", start: p, grab, base, before: snapshot(), moved: false };
+  }
+  renderCanvas();
+  renderInspector();
+});
+
+svg.addEventListener("pointermove", (e) => {
+  if (!docs[weight]) return;
+  const p = toDesign(e);
+  if (!drag) return readout(p);
+  if (drag.kind === "pan") {
+    const u = unit();
+    view.x = drag.vx - (e.clientX - drag.cx) * u;
+    view.y = drag.vy - (e.clientY - drag.cy) * u;
+    renderCanvas();
+  } else if (drag.kind === "marquee") {
+    drag.end = p;
+    renderCanvas();
+  } else if (drag.kind === "nodes") {
+    let dx = p.x - drag.start.x;
+    let dy = p.y - drag.start.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 3 * unit()) return;
+    if (e.shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    const to = snapPt({ x: drag.grab.x + dx, y: drag.grab.y + dy }, e.altKey);
+    dx = to.x - drag.grab.x;
+    dy = to.y - drag.grab.y;
+    for (const [n, was] of drag.base) {
+      Object.assign(n, structuredClone(was));
+      G.moveNode(n, dx, dy);
+    }
+    drag.moved = true;
+    readout(to, `   moved ${fmt(dx)}, ${fmt(dy)}`);
+    touch();
+  } else if (drag.kind === "handle") {
+    const n = nodeAt(drag.ref);
+    let to = p;
+    if (e.shiftKey) {
+      const along = Math.max(1, (p.x - n.x) * drag.dir.x + (p.y - n.y) * drag.dir.y);
+      to = { x: n.x + drag.dir.x * along, y: n.y + drag.dir.y * along };
+    } else to = snapPt(p, e.altKey);
+    G.moveHandle(n, drag.ref.which, to);
+    drag.moved = true;
+    readout(to, `   handle ${fmt(G.lineAngle(n, to))}°  length ${fmt(G.dist(n, to))}`);
+    touch();
+  } else if (drag.kind === "pen") {
+    if (Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
+    const n = nodeAt(drag.ref);
+    const to = snapPt(p, e.altKey);
+    n.out = to;
+    n.in = drag.ref.n > 0 ? { x: 2 * n.x - to.x, y: 2 * n.y - to.y } : null;
+    n.smooth = drag.ref.n > 0;
+    touch();
+  }
+});
+
+svg.addEventListener("pointerup", () => {
+  const dr = drag;
+  drag = null;
+  if (!dr) return;
+  if (dr.kind === "marquee") {
+    const x0 = Math.min(dr.start.x, dr.end.x);
+    const x1 = Math.max(dr.start.x, dr.end.x);
+    const y0 = Math.min(dr.start.y, dr.end.y);
+    const y1 = Math.max(dr.start.y, dr.end.y);
+    const found: Ref[] = dr.add ? [...sel.nodes] : [];
+    doc().strokes.forEach((s, si) => {
+      s.contours.forEach((c, ci) => {
+        c.nodes.forEach((n, ni) => {
+          const ref = { s: si, c: ci, n: ni };
+          if (n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1 && !found.some((q) => sameRef(q, ref))) found.push(ref);
+        });
+      });
+    });
+    sel = { nodes: found, seg: null, handle: null };
+  } else if ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved) {
+    pushUndo(dr.before);
+  }
+  renderCanvas();
+  renderInspector();
+  renderChrome();
+});
+
+svg.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) return zoom(Math.exp(e.deltaY * 0.01), toDesign(e));
+    const u = unit();
+    view.x += e.deltaX * u;
+    view.y += e.deltaY * u;
+    renderCanvas();
+  },
+  { passive: false },
+);
+
+let pinchWidth = 0;
+svg.addEventListener("gesturestart", (e) => {
+  e.preventDefault();
+  pinchWidth = view.w;
+});
+svg.addEventListener("gesturechange", (e) => {
+  e.preventDefault();
+  const g = e as Event & { scale: number; clientX: number; clientY: number };
+  if (pinchWidth && g.scale > 0) zoom(pinchWidth / g.scale / view.w, toDesign(g));
+});
+
+function deleteSelected() {
+  if (!sel.nodes.length) return;
+  pushUndo();
+  const d = doc();
+  const order = [...sel.nodes].sort((a, b) => b.s - a.s || b.c - a.c || b.n - a.n);
+  for (const r of order) G.deleteNode(contourAt(r), r.n);
+  for (const s of d.strokes) s.contours = s.contours.filter((c) => c.nodes.length > 1);
+  sel = { nodes: [], seg: null, handle: null };
+  pen = null;
+  touch();
+}
+
+function nudge(dx: number, dy: number) {
+  if (!sel.nodes.length) return;
+  pushUndo();
+  if (sel.handle) {
+    const n = nodeAt(sel.handle);
+    const h = n[sel.handle.which] as G.Pt;
+    G.moveHandle(n, sel.handle.which, { x: h.x + dx, y: h.y + dy });
+  } else for (const r of sel.nodes) G.moveNode(nodeAt(r), dx, dy);
+  touch();
+}
+
+function setTool(t: "select" | "pen") {
+  if (t !== "pen") endPen();
+  tool = t;
+  renderChrome();
+}
+
+function undo() {
+  const s = undoStack.pop();
+  if (!s) return;
+  redoStack.push(snapshot());
+  restore(s);
+}
+
+function redo() {
+  const s = redoStack.pop();
+  if (!s) return;
+  undoStack.push(snapshot());
+  restore(s);
+}
+
+window.addEventListener("keydown", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.matches("input, textarea, select") || $<HTMLDialogElement>("paste").open) {
+    if (e.key === "Enter" && t.matches("input")) t.blur();
+    return;
+  }
+  if (t.matches("button, summary") && (e.key === "Enter" || e.key === " ")) return;
+  const cmd = e.metaKey || e.ctrlKey;
+  const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (cmd && k === "z") e.shiftKey ? redo() : undo();
+  else if (cmd && k === "y") redo();
+  else if (cmd && k === "a") {
+    const all: Ref[] = [];
+    doc().strokes.forEach((s, si) => {
+      s.contours.forEach((c, ci) => {
+        c.nodes.forEach((_, ni) => {
+          all.push({ s: si, c: ci, n: ni });
+        });
+      });
+    });
+    sel = { nodes: all, seg: null, handle: null };
+    renderCanvas();
+    renderInspector();
+  } else if (cmd) return;
+  else if (k === "ArrowLeft") nudge(-step, 0);
+  else if (k === "ArrowRight") nudge(step, 0);
+  else if (k === "ArrowUp") nudge(0, -step);
+  else if (k === "ArrowDown") nudge(0, step);
+  else if (k === "Backspace" || k === "Delete") deleteSelected();
+  else if (k === "v") setTool("select");
+  else if (k === "p") setTool("pen");
+  else if (k === "Escape" || k === "Enter") {
+    if (tool === "pen") setTool("select");
+    else {
+      sel = { nodes: [], seg: null, handle: null };
+      renderCanvas();
+      renderInspector();
+    }
+  } else if (k === "f") {
+    showFill = !showFill;
+    renderAll();
+  } else if (k === "b") toggleBuilt();
+  else if (k === "s") {
+    snap = !snap;
+    renderChrome();
+  } else if (k === "w") {
+    const i = font.weights.indexOf(weight);
+    setWeight(font.weights[(i + 1) % font.weights.length] as string);
+  } else if (k === "0") {
+    fitView();
+    renderCanvas();
+  } else if (k === "=" || k === "+") zoom(0.8);
+  else if (k === "-") zoom(1.25);
+  else if (k === " ") {
+    spaceDown = true;
+    renderChrome();
+  } else return;
+  e.preventDefault();
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.key === " ") {
+    spaceDown = false;
+    renderChrome();
+  }
+});
+
+function toggleBuilt() {
+  showBuilt = !showBuilt;
+  if (showBuilt) ensureOutlines(weight, [key]).then(renderCanvas);
+  renderAll();
+}
+
+function copyText(text: string, what: string) {
+  navigator.clipboard.writeText(text).then(
+    () => {
+      $("status").textContent = `Copied ${what}`;
+    },
+    () => {
+      $("status").textContent = "Could not copy: select the text in the box and copy it by hand";
+    },
+  );
+}
+
+function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
+  const d = doc();
+  const [name, index] = k.split(":");
+  const i = Number(index);
+  const v = Number(input.value);
+  const before = snapshot();
+  const one = sel.nodes.length === 1 ? nodeAt(sel.nodes[0] as Ref) : null;
+  if (k === "ghosts") return;
+  if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
+  if ((k === "x" || k === "y") && one) G.moveNode(one, k === "x" ? v - one.x : 0, k === "y" ? v - one.y : 0);
+  else if ((name === "in-a" || name === "out-a" || name === "in-l" || name === "out-l") && one) {
+    const which = k.startsWith("in") ? "in" : "out";
+    const h = one[which];
+    if (h) G.moveHandle(one, which, k.endsWith("-a") ? G.rotateTo(one, h, v) : G.setLength(one, h, Math.max(0.01, v)));
+  } else if ((k === "seg-a" || k === "seg-l") && sel.seg) {
+    const [a, b] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+    const [pivot, moving] = pivotEnd ? [b, a] : [a, b];
+    const to = k === "seg-a" ? G.rotateTo(pivot, moving, v) : G.setLength(pivot, moving, v);
+    G.moveNode(moving, to.x - moving.x, to.y - moving.y);
+  } else if (k === "side-l") d.sides[0] = v;
+  else if (k === "side-r") d.sides[1] = v;
+  else if (k === "advance") d.advance = input.value === "" ? (d.mode === "outline" ? 0 : null) : v;
+  else if (name === "w" && d.strokes[i]) {
+    const s = d.strokes[i];
+    s.width = Math.max(0, v);
+    if (isBold(weight) && s.weight) s.gain = Math.round((s.width / s.weight) * 10000) / 10000;
+    else s.weight = s.width;
+  } else if (name === "trim" && d.strokes[i]) d.strokes[i].trim = (input as HTMLInputElement).checked ? [0, font.baseline] : null;
+  else if ((name === "t0" || name === "t1") && d.strokes[i]?.trim) (d.strokes[i].trim as [number, number])[name === "t0" ? 0 : 1] = v;
+  else if (name === "d" && d.strokes[i]) {
+    try {
+      d.strokes[i].contours = G.parsePath(input.value);
+      sel = { nodes: [], seg: null, handle: null };
+    } catch (err) {
+      $("status").textContent = (err as Error).message;
+      return;
+    }
+  } else return;
+  pushUndo(before);
+  touch();
+}
+
+function action(a: string) {
+  const d = doc();
+  const [name, index] = a.split(":");
+  const i = Number(index);
+  const one = sel.nodes.length === 1 ? (sel.nodes[0] as Ref) : null;
+  if (a === "ghost-behind" || a === "ghost-beside") {
+    ghostMode = a === "ghost-behind" ? "behind" : "beside";
+    renderCanvas();
+    return renderChrome();
+  }
+  if (a === "pivot-start" || a === "pivot-end") {
+    pivotEnd = a === "pivot-end";
+    return renderInspector();
+  }
+  if (name === "stroke") {
+    active = i;
+    sel = { nodes: [], seg: null, handle: null };
+    renderCanvas();
+    return renderInspector();
+  }
+  if (name === "copy" && d.strokes[i]) return copyText(G.serialisePath(d.strokes[i].contours), "the path");
+  if (a === "copy-all") return copyText(d.strokes.map((s) => G.serialisePath(s.contours)).join("\n"), "all paths, one per line");
+  if (a === "paste") {
+    $("paste-error").textContent = "";
+    $<HTMLTextAreaElement>("paste-text").value = "";
+    $("paste-add").hidden = d.mode !== "skeleton";
+    return $<HTMLDialogElement>("paste").showModal();
+  }
+  if (a === "use-ref" && sel.seg) {
+    const [p, q] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+    reference = {
+      label: `this glyph (${G.isLine(p, q) ? "straight line" : "curve, end to end"})`,
+      angle: G.lineAngle(p, q),
+      a: { x: p.x, y: p.y },
+      b: { x: q.x, y: q.y },
+    };
+    renderCanvas();
+    return renderInspector();
+  }
+  const before = snapshot();
+  if (a === "del") return deleteSelected();
+  if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
+  else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
+  else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
+  else if (a === "add-mid" && sel.seg) {
+    const n = G.insertNode(contourAt(sel.seg), sel.seg.i, 0.5);
+    sel = { nodes: [{ s: sel.seg.s, c: sel.seg.c, n }], seg: null, handle: null };
+  } else if (a === "apply-ref" && reference && sel.handle) {
+    const n = nodeAt(sel.handle);
+    G.moveHandle(n, sel.handle.which, G.rotateTo(n, n[sel.handle.which] as G.Pt, reference.angle));
+  } else if (a === "apply-ref" && reference && sel.seg) {
+    const [p, q] = G.segmentNodes(contourAt(sel.seg), sel.seg.i);
+    const [pivot, moving] = pivotEnd ? [q, p] : [p, q];
+    const to = G.rotateTo(pivot, moving, reference.angle);
+    G.moveNode(moving, to.x - moving.x, to.y - moving.y);
+  } else if (name === "del-stroke" && d.strokes[i]) {
+    d.strokes.splice(i, 1);
+    sel = { nodes: [], seg: null, handle: null };
+    pen = null;
+  } else if (a === "new-stroke") {
+    endPen();
+    d.strokes.push(newStroke());
+    active = d.strokes.length - 1;
+    tool = "pen";
+  } else if (a === "round") {
+    for (const s of d.strokes) G.roundContours(s.contours);
+  } else if ((a === "toggle-closed" || a === "reverse") && sel.nodes[0]) {
+    const c = contourAt(sel.nodes[0]);
+    if (a === "reverse") {
+      G.reverseContour(c);
+      sel = { nodes: [], seg: null, handle: null };
+    } else c.closed = !c.closed && c.nodes.length > 1;
+  } else return;
+  pushUndo(before);
+  touch();
+}
+
+function pasteInto(replace: boolean) {
+  const d = doc();
+  let contours: G.Contour[];
+  try {
+    contours = G.parsePath($<HTMLTextAreaElement>("paste-text").value.trim());
+    if (!contours.length) throw new Error("There is no path in the box.");
+  } catch (e) {
+    $("paste-error").textContent = (e as Error).message;
+    return;
+  }
+  pushUndo();
+  const s = newStroke();
+  s.contours = contours;
+  if (d.mode === "outline") {
+    for (const c of contours) c.closed = true;
+    (d.strokes[0] as M.Stroke).contours = contours;
+  } else if (replace) d.strokes = [s];
+  else d.strokes.push(s);
+  active = d.strokes.length - 1;
+  sel = { nodes: [], seg: null, handle: null };
+  $<HTMLDialogElement>("paste").close();
+  touch();
+  fitView();
+  renderCanvas();
+}
+
+async function revert() {
+  if (
+    !confirm(
+      `Delete the saved edit of ${String.fromCodePoint(Number.parseInt(key, 16))} (all weights) and go back to the font's own drawing?`,
+    )
+  )
+    return;
+  clearTimeout(saveTimer);
+  dirty = false;
+  await Promise.all(font.weights.map((w) => getJson(`/api/edits/${font.id}/${key}-${w}`, { method: "DELETE" })));
+  for (const w of font.weights) delete edits[`${key}-${w}`];
+  await openGlyph(key);
+}
+
+$("right").addEventListener("change", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.dataset.k) applyField(t.dataset.k, t);
+});
+$("right").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
+  if (b) action(b.dataset.a as string);
+});
+$("fonts").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-font]");
+  if (b) selectFont(b.dataset.font as string);
+});
+$("weights").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-w]");
+  if (b) setWeight(b.dataset.w as string);
+});
+$("filters").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-f]");
+  if (!b) return;
+  filter = b.dataset.f as string;
+  renderGrid();
+});
+$("grid").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>(".cell");
+  if (b) openGlyph(b.dataset.key as string);
+});
+$("search").addEventListener("input", () => {
+  const v = $<HTMLInputElement>("search").value.trim();
+  if (!v) return;
+  const code = /^(?:u\+|0x)?([0-9a-f]{4,6})$/i.exec(v);
+  const k = keyOfCp.get(code ? Number.parseInt(code[1] as string, 16) : (v.codePointAt(0) as number));
+  if (k && k !== key) openGlyph(k);
+});
+$("linked").addEventListener("change", () => {
+  const want = $<HTMLInputElement>("linked").checked;
+  if (
+    want &&
+    !confirm(
+      `Copy the ${weight} lines of this glyph onto the other weight? The other weight's own lines are replaced (Undo brings them back).`,
+    )
+  ) {
+    return renderChrome();
+  }
+  pushUndo();
+  linked = want;
+  touch();
+});
+$("preview-text").addEventListener("input", renderPreview);
+$("ghosts").addEventListener("input", () => {
+  ghostText = $<HTMLInputElement>("ghosts").value;
+  renderCanvas();
+});
+$("tool-select").addEventListener("click", () => setTool("select"));
+$("tool-pen").addEventListener("click", () => setTool("pen"));
+$("undo").addEventListener("click", undo);
+$("redo").addEventListener("click", redo);
+$("view-fill").addEventListener("click", () => {
+  showFill = !showFill;
+  renderAll();
+});
+$("view-built").addEventListener("click", toggleBuilt);
+$("view-snap").addEventListener("click", () => {
+  snap = !snap;
+  renderChrome();
+});
+$("zoom-in").addEventListener("click", () => zoom(0.8));
+$("zoom-out").addEventListener("click", () => zoom(1.25));
+$("zoom-fit").addEventListener("click", () => {
+  fitView();
+  renderCanvas();
+});
+$("revert").addEventListener("click", revert);
+$("paste-replace").addEventListener("click", () => pasteInto(true));
+$("paste-add").addEventListener("click", () => pasteInto(false));
+window.addEventListener("beforeunload", () => {
+  if (dirty) saveNow();
+});
+new ResizeObserver(() => {
+  if (!docs[weight]) return;
+  const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
+  const cy = view.y + view.h / 2;
+  view.h = view.w / aspect;
+  view.y = cy - view.h / 2;
+  renderCanvas();
+}).observe(svg);
+
+async function init() {
+  const fonts = await getJson<FontSummary[]>("/api/fonts");
+  $("fonts").innerHTML = fonts
+    .filter((f) => f.weights.length)
+    .map(
+      (f) =>
+        `<button type="button" data-font="${f.id}" title="${f.mode === "skeleton" ? "Centre lines from the font script" : "Outlines from the font file"}">${esc(f.name)}</button>`,
+    )
+    .join("");
+  const [id, w, k] = decodeURIComponent(location.hash.slice(1)).split("/");
+  const start = fonts.find((f) => f.id === id && f.weights.length) ?? fonts.find((f) => f.weights.length);
+  if (start) await selectFont(start.id, w, k);
+  else $("status").textContent = "No font files found: check fonts.json";
+}
+
+init().catch((e: Error) => {
+  $("status").textContent = e.message;
+});
