@@ -52,7 +52,6 @@ let ghostText = "";
 let ghostMode: "behind" | "beside" = "beside";
 let ghostPlaced: { char: string; dx: number; doc: M.Doc }[] = [];
 let view = { x: -300, y: -200, w: 1600, h: 1100 };
-let frame = { y0: 0, y1: 700 };
 let handView = false;
 let showFill = true;
 let showBuilt = false;
@@ -584,15 +583,27 @@ function anchorX(): number {
   return besideGhosts() ? e.left : e.left + e.advance / 2;
 }
 
-/** The font's own view: the same scale and guide heights for every character and weight. */
+/**
+ * The font's own view: the same scale and guide heights for every character and weight.
+ * It runs from 27% of the cap height above the cap line to 27% below the baseline.
+ */
 function fitView() {
-  const pad = (frame.y1 - frame.y0) * 0.05;
-  const vh = frame.y1 - frame.y0 + pad * 2;
+  const room = font.baseline * 0.27;
+  const vh = font.baseline + room * 2;
   const vw = (vh * svg.clientWidth) / Math.max(1, svg.clientHeight);
+  const pad = vh * 0.05;
   const e = edges();
   const leftFirst = besideGhosts() || e.advance + pad * 2 > vw;
-  view = { x: leftFirst ? e.left - pad : e.left + e.advance / 2 - vw / 2, y: frame.y0 - pad, w: vw, h: vh };
+  view = { x: leftFirst ? e.left - pad : e.left + e.advance / 2 - vw / 2, y: -room, w: vw, h: vh };
   handView = false;
+  rememberView();
+}
+
+/** A view set by hand is kept for the font across reloads; the font's own view is the default and is not stored. */
+function rememberView() {
+  const id = `fude-view-${font.id}`;
+  if (handView) localStorage.setItem(id, JSON.stringify({ dx: view.x - anchorX(), y: view.y, w: view.w }));
+  else localStorage.removeItem(id);
 }
 
 function fitGlyph() {
@@ -607,20 +618,7 @@ function fitGlyph() {
   const vh = vw / aspect;
   view = { x: (box.x0 + box.x1) / 2 - vw / 2, y: (box.y0 + box.y1) / 2 - vh / 2, w: vw, h: vh };
   handView = true;
-}
-
-function fontFrame(): { y0: number; y1: number } {
-  let y0 = Math.min(0, ...font.guides.map((g) => g.y));
-  let y1 = Math.max(font.baseline, ...font.guides.map((g) => g.y));
-  for (const w of font.weights) {
-    for (const g of Object.values(font.glyphs?.[w] ?? {})) {
-      const box = g.strokes ? M.docBounds(M.docFromGlyph(g)) : null;
-      if (!box) continue;
-      y0 = Math.min(y0, box.y0);
-      y1 = Math.max(y1, box.y1);
-    }
-  }
-  return { y0: Math.floor(y0), y1: Math.ceil(y1) };
+  rememberView();
 }
 
 function zoom(factor: number, at?: G.Pt) {
@@ -629,6 +627,7 @@ function zoom(factor: number, at?: G.Pt) {
   const f = w / view.w;
   view = { x: c.x - (c.x - view.x) * f, y: c.y - (c.y - view.y) * f, w, h: view.h * f };
   handView = true;
+  rememberView();
   renderCanvas();
 }
 
@@ -701,7 +700,6 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   outlineCache = {};
   docCache = new Map();
   keyOfCp = new Map(font.chars);
-  frame = fontFrame();
   handView = false;
   weight = wantWeight && font.weights.includes(wantWeight) ? wantWeight : (font.weights[0] as string);
   for (const w of font.weights) {
@@ -721,7 +719,14 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     wantKey && font.chars.some((c) => c[1] === wantKey)
       ? wantKey
       : (keyOfCp.get(0x26) ?? keyOfCp.get(0x41) ?? (font.chars.find((c) => c[0] > 0x20)?.[1] as string));
+  const held = JSON.parse(localStorage.getItem(`fude-view-${id}`) ?? "null");
   await openGlyph(start);
+  if (held && held.w > 0) {
+    view = { x: anchorX() + held.dx, y: held.y, w: held.w, h: (held.w * svg.clientHeight) / Math.max(1, svg.clientWidth) };
+    handView = true;
+    rememberView();
+    renderCanvas();
+  }
 }
 
 function setWeight(w: string) {
@@ -1021,6 +1026,7 @@ svg.addEventListener("pointerup", () => {
   const dr = drag;
   drag = null;
   if (!dr) return;
+  if (dr.kind === "pan") rememberView();
   if (dr.kind === "marquee") {
     const x0 = Math.min(dr.start.x, dr.end.x);
     const x1 = Math.max(dr.start.x, dr.end.x);
@@ -1055,6 +1061,7 @@ svg.addEventListener(
     view.x += e.deltaX * u;
     view.y += e.deltaY * u;
     handView = true;
+    rememberView();
     renderCanvas();
   },
   { passive: false },

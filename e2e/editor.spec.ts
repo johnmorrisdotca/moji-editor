@@ -422,7 +422,7 @@ test("every character opens in the font's one view, and a view set by hand is ke
 
   const shared = await look();
   expect(shared.guides).toHaveLength(7);
-  expect(shared.guides[6] - shared.cap).toBeGreaterThan(350);
+  expect(shared.guides[6] - shared.cap).toBeGreaterThan(515);
   for (const weight of ["Regular", "Bold"]) {
     for (const cp of ["0057", "004D", "0048", "0026", "30A2"]) {
       await open(cp, weight);
@@ -445,6 +445,9 @@ test("every character opens in the font's one view, and a view set by hand is ke
     await open(cp, weight);
     expect(await look(), `${cp} ${weight} by hand`).toEqual(byHand);
   }
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+30A2");
+  expect(await look(), "by hand after a reload").toEqual(byHand);
   await page.getByRole("button", { name: "Fit 0" }).click();
   expect(await look()).toEqual(shared);
   await open("0057", "Regular");
@@ -455,6 +458,9 @@ test("every character opens in the font's one view, and a view set by hand is ke
   expect(await look()).not.toEqual(shared);
   await page.keyboard.press("0");
   expect(await look()).toEqual(shared);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0057");
+  expect(await look(), "the font's view after a reload").toEqual(shared);
 
   await page.setViewportSize({ width: 1200, height: 900 });
   await open("004D", "Bold");
