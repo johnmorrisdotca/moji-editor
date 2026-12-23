@@ -14,9 +14,9 @@ Pick a font, open a character, and drag its lines and curves on a large grid.</p
   <img alt="One runtime dependency" src="https://img.shields.io/badge/dependencies-1-2f5d4a">
 </p>
 
-<p align="center"><a href="#try-it--試してみる"><strong>Try it →</strong></a> · <a href="./docs/guides/using-the-editor.md">Using the editor</a> · <a href="./docs/guides/fonts-and-files.md">Fonts and files</a> · <a href="./CONTRIBUTING.md">Contributing</a> · <a href="./CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://johnmorrisdotca.github.io/moji-editor/"><strong>Try it in your browser →</strong></a> · <a href="#try-it--試してみる">Install</a> · <a href="https://johnmorrisdotca.github.io/moji-editor/docs/">Docs</a> · <a href="./docs/guides/using-the-editor.md">Using the editor</a> · <a href="./docs/guides/fonts-and-files.md">Fonts and files</a> · <a href="./CONTRIBUTING.md">Contributing</a> · <a href="./CHANGELOG.md">Changelog</a></p>
 
-<p align="center" lang="ja"><a href="#try-it--試してみる"><strong>試してみる →</strong></a> · <a href="./docs/guides/ja/using-the-editor.md">エディターの使い方</a> · <a href="./docs/guides/ja/fonts-and-files.md">フォントとファイル</a> · <a href="./CONTRIBUTING.md">開発への参加（英語）</a> · <a href="./CHANGELOG.md">変更履歴</a></p>
+<p align="center" lang="ja"><a href="https://johnmorrisdotca.github.io/moji-editor/?lang=ja"><strong>ブラウザーで試す →</strong></a> · <a href="#try-it--試してみる">インストール</a> · <a href="https://johnmorrisdotca.github.io/moji-editor/docs/ja/">ドキュメント</a> · <a href="./docs/guides/ja/using-the-editor.md">エディターの使い方</a> · <a href="./docs/guides/ja/fonts-and-files.md">フォントとファイル</a> · <a href="./CONTRIBUTING.md">開発への参加（英語）</a> · <a href="./CHANGELOG.md">変更履歴</a></p>
 
 ## What it does / できること
 
@@ -42,9 +42,13 @@ The editor does not build fonts. It writes down what you changed, and you or you
 
 ## Try it / 試してみる
 
-You need [Node](https://nodejs.org/) 24 or later and [pnpm](https://pnpm.io/).
+**In your browser, nothing to install:** [the site](https://johnmorrisdotca.github.io/moji-editor/) opens the editor on the Asanova font. What you change stays in your browser; "Download my changes" gives you the files.
 
-[Node](https://nodejs.org/) 24 以降と [pnpm](https://pnpm.io/) が必要です。
+**インストールせずに、ブラウザーで試せます。**[公開サイト](https://johnmorrisdotca.github.io/moji-editor/?lang=ja)では、Asanova フォントを開いたエディターを使えます。変更した内容はブラウザーに残り、「Download my changes」（変更をダウンロード）でファイルを受け取れます。
+
+**On your own computer,** you need [Node](https://nodejs.org/) 24 or later and [pnpm](https://pnpm.io/).
+
+**自分のパソコンで使う場合**は、[Node](https://nodejs.org/) 24 以降と [pnpm](https://pnpm.io/) が必要です。
 
 ```sh
 git clone https://github.com/johnmorrisdotca/moji-editor.git
@@ -152,6 +156,7 @@ The program writes the centre lines file to the path it is given. It is run only
 ```sh
 pnpm lint && pnpm typecheck && pnpm test     # Biome, TypeScript, Vitest
 pnpm test:browser                            # Playwright, on made-up fonts built in test-results/
+pnpm test:site                               # builds the public site into site/ and tests it
 ```
 
 There is no framework and no bundler: the server removes the types from the TypeScript and the browser loads the modules as they are. See [Contributing](./CONTRIBUTING.md).
