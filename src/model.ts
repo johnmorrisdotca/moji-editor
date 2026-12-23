@@ -538,3 +538,55 @@ export function extremesOf<T extends { box: Box | null }>(glyphs: T[]): Partial<
   }
   return out;
 }
+
+/** What differs from one drawing of a glyph to another, a sentence for each kind of thing. */
+export function versionDiff(a: Doc, b: Doc): string[] {
+  const n = (v: number) => formatNumber(v, 2);
+  const out: string[] = [];
+  if (a.strokes.length !== b.strokes.length) out.push(`Lines: ${a.strokes.length} → ${b.strokes.length}`);
+  const widths: string[] = [];
+  const cuts: string[] = [];
+  const uncounted: string[] = [];
+  let moved = 0;
+  let most = 0;
+  let handles = 0;
+  a.strokes.forEach((s, i) => {
+    const t = b.strokes[i];
+    if (!t) return;
+    if (s.width !== t.width) widths.push(`line ${i + 1} ${n(s.width)} → ${n(t.width)}`);
+    if (JSON.stringify(s.trim) !== JSON.stringify(t.trim)) cuts.push(`line ${i + 1}`);
+    const shape = (x: Stroke) => x.contours.map((c) => c.nodes.length).join("+");
+    if (shape(s) !== shape(t)) {
+      uncounted.push(
+        `Line ${i + 1} has ${shape(s)} points in the first and ${shape(t)} in the second, so its points are not compared one to one`,
+      );
+      return;
+    }
+    s.contours.forEach((c, ci) => {
+      c.nodes.forEach((p, ni) => {
+        const q = t.contours[ci]?.nodes[ni] as typeof p;
+        const far = Math.hypot(q.x - p.x, q.y - p.y);
+        if (far > 0.005) {
+          moved++;
+          most = Math.max(most, far);
+          return;
+        }
+        const turned = (["in", "out"] as const).some(
+          (h) => Math.hypot((q[h]?.x ?? q.x) - (p[h]?.x ?? p.x), (q[h]?.y ?? q.y) - (p[h]?.y ?? p.y)) > 0.005,
+        );
+        if (turned) handles++;
+      });
+    });
+  });
+  out.push(widths.length ? `Widths: ${widths.join(", ")}` : "Widths: the same");
+  const sides = (["left", "right"] as const).flatMap((side, i) =>
+    a.sides[i] === b.sides[i] ? [] : [`${side} ${n(a.sides[i] as number)} → ${n(b.sides[i] as number)}`],
+  );
+  out.push(sides.length ? `Side spaces: ${sides.join(", ")}` : "Side spaces: the same");
+  const [from, to] = [docMetrics(a).advance, docMetrics(b).advance];
+  out.push(from === to ? `Advance: the same, ${n(from)}` : `Advance: ${n(from)} → ${n(to)} (${to > from ? "+" : ""}${n(to - from)})`);
+  out.push(moved ? `Points moved: ${moved}, by ${n(most)} units at most` : "Points moved: none");
+  if (handles) out.push(`Points that stayed with a handle changed: ${handles}`);
+  if (cuts.length) out.push(`Cuts differ: ${cuts.join(", ")}`);
+  return [...out, ...uncounted];
+}

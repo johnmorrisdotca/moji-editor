@@ -123,6 +123,11 @@ let showExtremes = false;
 let showCentres = false;
 let compare: FontDetail["compare"] = {};
 let inkCache = new Map<string, G.Box | null>();
+/** The two drawings chosen for comparing, and, while they are on the canvas, how and what to go back to. */
+let pickA = "original";
+let pickB = "draft";
+let versusMode: "side" | "over" = "side";
+let versus: { view: typeof view; handView: boolean } | null = null;
 let linked = false;
 let edits: Record<string, M.EditFile> = {};
 let versions: Record<string, { tags: M.Tag[]; chosen: string | null }> = {};
@@ -598,7 +603,7 @@ function handleShown(r: Ref): boolean {
  * over the canvas. Worked out again for every drawing of the canvas and never kept, so it cannot show what was there before.
  */
 function findHover(): Hover | null {
-  if (!pointer || drag || spaceDown || !docs[weight] || !svg.matches(":hover") || overRuler(pointer)) return null;
+  if (!pointer || drag || spaceDown || versus || !docs[weight] || !svg.matches(":hover") || overRuler(pointer)) return null;
   const own = Number.parseInt(key, 16);
   const shapes = [
     ...doc().strokes.map((s) => ({ contours: s.contours, dx: 0, dy: 0, moved: 0, char: String.fromCodePoint(own), width: s.width })),
@@ -938,7 +943,7 @@ function renderCompare(now: ReturnType<typeof extremesNow>) {
 /** A label whose line is on the canvas is read whole: one that would run past the right edge is moved back inside it. */
 function keepLabelsInside(u: number) {
   const right = view.x + view.w;
-  for (const t of svg.querySelectorAll<SVGTextElement>(":scope > text")) {
+  for (const t of svg.querySelectorAll<SVGTextElement>(":scope > text, :scope > .va > text, :scope > .vb > text")) {
     if (Number(t.getAttribute("x")) >= right) continue;
     const box = t.getBBox();
     if (box.x + box.width > right - 4 * u) t.setAttribute("x", `${right - 4 * u - box.width}`);
@@ -982,6 +987,15 @@ function renderCanvas() {
       out += `<line class="og${on}" data-guide="${g.id}" x1="${g.at}" x2="${g.at}" y1="${y0}" y2="${y1}"/>`;
       out += `<text class="og" x="${g.at + 4 * u}" y="${y1 - 34 * u}" font-size="${fs}">${label}</text>`;
     }
+  }
+  if (versus) {
+    out += versusMarkup(u);
+    if (showRulers) out += rulersMarkup(u, x0, y0, x1, y1);
+    svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+    svg.innerHTML = out;
+    keepLabelsInside(u);
+    placeMarkers();
+    return renderMeasure(null);
   }
   const metrics = M.docMetrics(d);
   const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
@@ -1298,7 +1312,7 @@ function renderInspector() {
     info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
   $("glyph-info").innerHTML = info + centresHtml();
-  $("versions").innerHTML = versionsHtml();
+  $("versions").innerHTML = (versus ? "" : versionsHtml()) + compareHtml();
   $("sel").innerHTML = selectionHtml();
 
   const canApply = Boolean(reference && (sel.seg || sel.handle));
@@ -1365,7 +1379,7 @@ function renderChrome() {
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
   for (const b of $("ghost-align").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.a === `ghost-align:${ghostAlign}`);
-    b.disabled = ghostMode !== "behind" && otherMode !== "over" && !showExtremes;
+    b.disabled = ghostMode !== "behind" && otherMode !== "over" && !showExtremes && !versus;
   }
   $<HTMLButtonElement>("undo").disabled = !undoStack.length;
   $<HTMLButtonElement>("redo").disabled = !redoStack.length;
@@ -1399,7 +1413,7 @@ function renderChrome() {
     ? `<span>${esc(ow)}</span>${(["over", "beside"] as const).map((m) => `<button type="button" data-other="${m}" class="${otherMode === m ? "on" : ""}" title="Show this glyph in ${esc(ow)} ${m === "over" ? "over the one being edited" : "beside the one being edited"}; click again to hide it. It is only shown: ${esc(ow)} is edited after W.">${m === "over" ? "Over" : "Beside"}</button>`).join("")}`
     : "";
   const moved = movedWeights(key);
-  $("moved").hidden = !moved.length;
+  $("moved").hidden = !moved.length || Boolean(versus);
   $("moved-text").textContent = moved.length
     ? `The font's own ${moved.join(" and ")} drawing of this glyph changed after your draft began.`
     : "";
@@ -1424,6 +1438,7 @@ function renderChrome() {
     c.classList.toggle("moved", stale);
     c.title = `${c.title.split(" · ")[0]}${stale ? " · the font's drawing changed after your draft began" : ""}`;
   }
+  lockForVersus();
 }
 
 function renderAll() {
@@ -1552,6 +1567,7 @@ function fitView() {
 
 /** A view set by hand is kept for the font across reloads; the font's own view is the default and is not stored. */
 function rememberView() {
+  if (versus) return;
   const id = `moji-view-${font.id}`;
   if (handView) localStorage.setItem(id, JSON.stringify({ dx: view.x - anchorX(), y: view.y, w: view.w }));
   else localStorage.removeItem(id);
@@ -1797,6 +1813,123 @@ function takeFontDrawing() {
   versionsChanged(`Took the font's new drawing${held ? `; your draft is the version “${name}”` : ""}`);
 }
 
+/** The drawings of the glyph on the canvas that can be compared, in the weight shown. */
+function drawings(): { id: string; name: string }[] {
+  return [
+    { id: "original", name: "The font's drawing" },
+    { id: "draft", name: "Draft" },
+    ...(versions[weight]?.tags ?? []).map((t) => ({ id: `t:${t.name}`, name: t.name })),
+  ];
+}
+
+/** One of those, in the script's own heights. A version a weight does not have gives that weight's draft. */
+function drawing(id: string, w: string): M.Doc | null {
+  if (!docs[w]) return null;
+  if (id === "original") return originals[w] ?? null;
+  const tag = versions[w]?.tags.find((t) => `t:${t.name}` === id);
+  return tag ? M.docFromVersion(structuredClone(tag), docs[w].mode) : stored(w);
+}
+
+type Side = { name: string; raw: M.Doc; seen: M.Doc; fit: Fit | null; box: G.Box | null; left: number; advance: number; dx: number };
+/** The two chosen drawings and where each is put: one after the other, or both from one left edge by the ghost ink rule. */
+function versusSides(): [Side, Side] {
+  const [a, b] = [pickA, pickB].map((id) => {
+    const raw = drawing(id, weight) as M.Doc;
+    const regular = !rawView && font.mode === "skeleton" && isBold(weight) ? drawing(id, "Regular") : null;
+    const fit = regular ? M.boldFit(regular, raw, font.bold) : null;
+    const seen = fit ? M.fitDoc(raw, fit.sy, fit.ty) : raw;
+    const { box, shift, advance } = M.docMetrics(seen);
+    const name = drawings().find((d) => d.id === id)?.name ?? "Draft";
+    return { name, raw, seen, fit, box, advance, left: 0, dx: shift };
+  }) as [Side, Side];
+  if (versusMode === "side") {
+    b.left = a.advance + font.upm * 0.16;
+    b.dx += b.left;
+  } else {
+    b.dx = a.dx + G.inkShift(a.box, b.box, ghostAlign);
+    b.left = b.dx - M.docMetrics(b.seen).shift;
+  }
+  return [a, b];
+}
+
+/** A view that holds both, at the font's own scale unless they are too wide for it. */
+function fitVersus() {
+  const [a, b] = versusSides();
+  const x0 = Math.min(a.left, b.left, a.dx + (a.box?.x0 ?? 0), b.dx + (b.box?.x0 ?? 0));
+  const x1 = Math.max(a.left + a.advance, b.left + b.advance, a.dx + (a.box?.x1 ?? 0), b.dx + (b.box?.x1 ?? 0));
+  const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
+  const tall = font.baseline * 1.63;
+  const w = Math.max(tall * aspect, (x1 - x0) * 1.2);
+  const h = w / aspect;
+  view = { x: (x0 + x1) / 2 - w / 2, y: -font.baseline * 0.36 - (h - tall) / 2, w, h };
+  handView = true;
+}
+
+function versusMarkup(u: number): string {
+  const [y0, y1] = [view.y, view.y + view.h];
+  let out = "";
+  versusSides().forEach((s, i) => {
+    const cls = i ? "vb" : "va";
+    out += `<g class="${cls}">`;
+    for (const x of [s.left, s.left + s.advance]) out += `<line class="adv" x1="${x}" x2="${x}" y1="${y0}" y2="${y1}"/>`;
+    const fill = strokesMarkup(s.raw);
+    out += `<g transform="translate(${s.dx} 0)">${s.fit ? `<g transform="matrix(1 0 0 ${s.fit.sy} 0 ${s.fit.ty})">${fill}</g>` : fill}`;
+    out += `${s.seen.strokes.map((l) => `<path class="cl" d="${G.serialisePath(l.contours)}"/>`).join("")}</g>`;
+    // Clear of the ruler down the left side, and B always a line under A, so the two names never meet.
+    const x = Math.max(versusMode === "side" ? s.left : Math.min(s.left, 0), view.x + 34 * u) + 4 * u;
+    out += `<text x="${x}" y="${y0 + (120 + i * 16) * u}" font-size="${12 * u}">${i ? "B" : "A"}: ${esc(s.name)} · advance ${fmt(s.advance)}</text></g>`;
+  });
+  return out;
+}
+
+/** The chooser in the Versions tab, and while comparing, what differs. */
+function compareHtml(): string {
+  const all = drawings();
+  if (!all.some((d) => d.id === pickA)) pickA = "original";
+  if (!all.some((d) => d.id === pickB)) pickB = "draft";
+  const row = (which: "a" | "b", chosen: string) =>
+    `<div class="fields pick"><b>${which.toUpperCase()}</b>${all.map((d) => `<button type="button" data-a="cmp-${which}:${esc(d.id)}" class="${d.id === chosen ? "on" : ""}" aria-pressed="${d.id === chosen}">${esc(d.name)}</button>`).join("")}</div>`;
+  let out = `<h2>Compare</h2>${row("a", pickA)}${row("b", pickB)}`;
+  if (!versus)
+    return `${out}<div class="fields"><button type="button" data-a="cmp-go" title="Show the two on the canvas; nothing can be edited while they are">Compare</button></div>`;
+  const [a, b] = [drawing(pickA, weight) as M.Doc, drawing(pickB, weight) as M.Doc];
+  const name = (id: string) => esc(all.find((d) => d.id === id)?.name ?? "");
+  out += `<div class="note">From A (${name(pickA)}) to B (${name(pickB)}), in ${esc(weight)}:</div>`;
+  out += `<ul id="differences">${M.versionDiff(a, b)
+    .map((line) => `<li>${esc(line)}</li>`)
+    .join("")}</ul>`;
+  return out;
+}
+
+function startVersus() {
+  if (versus || !docs[weight]) return;
+  endPen();
+  versus = { view: { ...view }, handView };
+  sel = { nodes: [], seg: null, handle: null };
+  pen = null;
+  drag = null;
+  fitVersus();
+  renderAll();
+}
+
+function leaveVersus() {
+  if (!versus) return;
+  ({ view, handView } = versus);
+  versus = null;
+}
+
+/** While two drawings are compared, the parts of the page that change the glyph are out of reach. */
+function lockForVersus() {
+  const on = Boolean(versus);
+  for (const id of ["panel-selection", "panel-glyph", "panel-guides", "strip"]) $(id).inert = on;
+  $("strip").style.visibility = on ? "hidden" : "";
+  $("versus").hidden = !on;
+  for (const m of ["side", "over"]) $(`versus-${m}`).classList.toggle("on", versusMode === m);
+  for (const id of ["tool-select", "tool-pen", "confirm", "revert", "undo", "redo", "linked"])
+    if (on) $<HTMLButtonElement>(id).disabled = true;
+    else if (id === "tool-select" || id === "tool-pen" || id === "linked") $<HTMLButtonElement>(id).disabled = false;
+}
+
 /** One line on how the two weights stand to each other, and the buttons that put them in step. Always the same height. */
 function weightsHtml(): string {
   const w = weightsNow();
@@ -1889,6 +2022,7 @@ function versionsHtml(): string {
 async function openGlyph(k: string, keepSet = false) {
   await saveNow();
   const turn = ++opening;
+  leaveVersus();
   const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
   if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
   if (turn !== opening) return;
@@ -2058,6 +2192,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
 
 function setWeight(w: string) {
   if (!docs[w] || w === weight) return;
+  leaveVersus();
   const kept = handView ? view.x - anchorX() : null;
   weight = w;
   remember();
@@ -2234,6 +2369,12 @@ function readout(p: G.Pt, extra = "") {
 
 svg.addEventListener("pointerdown", (e) => {
   if (e.button === 2 || !docs[weight]) return;
+  if (versus) {
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    drag = { kind: "pan", cx: e.clientX, cy: e.clientY, vx: view.x, vy: view.y };
+    return;
+  }
   if (overRuler(e) && e.button === 0 && !spaceDown) {
     const r = svg.getBoundingClientRect();
     const [top, side] = [e.clientY - r.top < RULER.top, e.clientX - r.left < RULER.left];
@@ -2541,6 +2682,18 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (t.matches("button, summary, input") && (e.key === "Enter" || e.key === " ")) return;
+  if (versus) {
+    // Only the view can be changed; every other single key waits until the comparison is left.
+    if (e.key === "Escape") {
+      leaveVersus();
+      renderAll();
+    } else if (e.key === "0") {
+      fitVersus();
+      renderCanvas();
+    } else if (e.key === "=" || e.key === "+") zoom(0.8);
+    else if (e.key === "-") zoom(1.25);
+    return;
+  }
   const cmd = e.metaKey || e.ctrlKey;
   const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -2724,6 +2877,15 @@ function action(a: string) {
   const [name, index] = a.split(":");
   const i = Number(index);
   const one = sel.nodes.length === 1 ? (sel.nodes[0] as Ref) : null;
+  if (a.startsWith("cmp-a:") || a.startsWith("cmp-b:")) {
+    if (a.startsWith("cmp-a:")) pickA = a.slice(6);
+    else pickB = a.slice(6);
+    if (versus) fitVersus();
+    renderCanvas();
+    return renderInspector();
+  }
+  if (a === "cmp-go") return startVersus();
+  if (versus && name !== "ghost-align" && a !== "rulers") return setStatus("Leave the comparison to edit.");
   if (a === "ghost-behind" || a === "ghost-beside") {
     ghostMode = a === "ghost-behind" ? "behind" : "beside";
     saveSettings();
@@ -2969,7 +3131,7 @@ async function revert() {
 $("right").addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.dataset.compare) applyCompare(t.dataset.compare as M.Extreme, t.value);
-  else if (t.dataset.k) applyField(t.dataset.k, t);
+  else if (t.dataset.k && !versus) applyField(t.dataset.k, t);
 });
 $("right").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
@@ -3064,10 +3226,20 @@ $("view-snap").addEventListener("click", () => {
 $("zoom-in").addEventListener("click", () => zoom(0.8));
 $("zoom-out").addEventListener("click", () => zoom(1.25));
 $("zoom-fit").addEventListener("click", () => {
-  fitView();
+  if (versus) fitVersus();
+  else fitView();
   renderCanvas();
 });
 $("revert").addEventListener("click", revert);
+$("versus").addEventListener("click", (e) => {
+  const id = (e.target as HTMLElement).closest("button")?.id;
+  if (id === "versus-leave") leaveVersus();
+  else if (id === "versus-side" || id === "versus-over") {
+    versusMode = id === "versus-side" ? "side" : "over";
+    fitVersus();
+  } else return;
+  renderAll();
+});
 $("moved-take").addEventListener("click", takeFontDrawing);
 $("moved-keep").addEventListener("click", keepDraft);
 $("confirm").addEventListener("click", () => confirmNow());
@@ -3092,6 +3264,10 @@ window.addEventListener("beforeunload", () => {
 });
 new ResizeObserver(() => {
   if (!docs[weight]) return;
+  if (versus) {
+    fitVersus();
+    return renderCanvas();
+  }
   if (!handView) {
     fitView();
     return renderCanvas();

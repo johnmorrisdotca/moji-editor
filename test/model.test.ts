@@ -35,6 +35,7 @@ import {
   type Tag,
   unconfirmedWeights,
   unfitDoc,
+  versionDiff,
 } from "../src/model.ts";
 
 const BOLD = {
@@ -560,5 +561,36 @@ describe("true centres", () => {
     centreInk(fixed, false);
     expect(fixed.advance).toBe(1000);
     expect(centresOf(fixed, 700)?.off.x).toBeCloseTo(0, 1);
+  });
+});
+
+describe("what differs between two drawings of a glyph", () => {
+  const was = docFromGlyph(glyph(AMP, 105));
+
+  it("says that nothing does", () => {
+    expect(versionDiff(was, cloneDoc(was))).toEqual([
+      "Widths: the same",
+      "Side spaces: the same",
+      "Advance: the same, 869",
+      "Points moved: none",
+    ]);
+  });
+
+  it("lists widths, side spaces, advance and the points moved, with the furthest", () => {
+    const now = docFromGlyph(glyph(AMP.replace("M707 653", "M720 653").replace("L202 278", "L202 281"), 120, { sides: [62, 80] }));
+    const said = versionDiff(was, now);
+    expect(said).toContain("Widths: line 1 105 → 120");
+    expect(said).toContain("Side spaces: right 62 → 80");
+    expect(said.find((l) => l.startsWith("Advance:"))).toMatch(/^Advance: 869 → \d+(\.\d+)? \(\+/);
+    expect(said).toContain("Points moved: 2, by 13 units at most");
+  });
+
+  it("counts a handle that changed on a point that stayed, and does not pair points that have no partner", () => {
+    expect(versionDiff(was, docFromGlyph(glyph(AMP.replace("C76 182", "C60 170"), 105)))).toContain(
+      "Points that stayed with a handle changed: 1",
+    );
+    const longer = versionDiff(was, docFromGlyph(glyph(`${AMP} L700 340`, 105)));
+    expect(longer.at(-1)).toContain("are not compared one to one");
+    expect(longer).toContain("Points moved: none");
   });
 });

@@ -360,6 +360,7 @@ main {
   font-weight: 600;
 }
 /* Laid over the canvas in a place of its own above the pointer's numbers, so showing it moves nothing. */
+#versus,
 #moved {
   position: absolute;
   left: 40px;
@@ -375,6 +376,11 @@ main {
   border: 1px solid #d99a00;
   border-radius: 6px;
 }
+#versus {
+  background: #eaf2fc;
+  border-color: #1766c2;
+}
+#versus[hidden],
 #moved[hidden] {
   display: none;
 }
@@ -912,6 +918,46 @@ dialog {
 #canvas text.centre.frame {
   fill: #5d3a9b;
 }
+#canvas .va .ink,
+#canvas .vb .ink {
+  stroke-opacity: 0.32;
+}
+#canvas .va .ink {
+  stroke: #1766c2;
+}
+#canvas .vb .ink {
+  stroke: #c2410c;
+}
+#canvas .va .ink.filled,
+#canvas .vb .ink.filled {
+  fill-opacity: 0.32;
+  stroke: none;
+}
+#canvas .va .ink.filled {
+  fill: #1766c2;
+}
+#canvas .vb .ink.filled {
+  fill: #c2410c;
+}
+#canvas .va .cl,
+#canvas .va .adv {
+  stroke: #0d4f9e;
+}
+#canvas .vb .cl,
+#canvas .vb .adv {
+  stroke: #9a3412;
+}
+#canvas .vb .cl {
+  stroke-dasharray: 7 3;
+}
+#canvas .va .adv,
+#canvas .vb .adv {
+  stroke-dasharray: 2 4;
+}
+#differences {
+  margin: 4px 0;
+  padding-left: 16px;
+}
 #canvas .refmark {
   stroke: #e08a00;
   stroke-width: 3;
@@ -1018,6 +1064,7 @@ dialog {
     margin-left: 0;
     max-width: 100%;
   }
+  #versus,
   #moved {
     bottom: 58px;
   }
@@ -1027,4 +1074,18 @@ dialog {
   #keys {
     display: none;
   }
+}
+#canvas .va text,
+#canvas .vb text {
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #f8f5eb;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+#canvas .va text {
+  fill: #0d4f9e;
+}
+#canvas .vb text {
+  fill: #9a3412;
 }

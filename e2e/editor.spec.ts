@@ -2909,3 +2909,75 @@ test("the glyph's title and the save message each have their own room, and no ca
     await expect.poll(() => cutLabels(page)).toEqual([]);
   }
 });
+
+test("compare two drawings of a glyph side by side and over each other, with what differs, and nothing editable until it is left", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const file = () => readFileSync(join(KEPT, "0026-Regular.json"), "utf8");
+  await openAmpersand(page);
+  await dragOn(page, [707, 653], [740, 653]);
+  await expect(page.locator("#status")).toContainText("Saved");
+  await tab(page, "Versions");
+  await page.getByRole("button", { name: "Tag", exact: true }).click();
+  await expect.poll(() => JSON.parse(file()).tags?.length).toBe(1);
+  await expect(page.locator(".pick").first().getByRole("button")).toHaveText(["The font's drawing", "Draft", "v1"]);
+  const saved = file();
+  const viewBox = await page.locator("#canvas").getAttribute("viewBox");
+  const canvas = await page.locator("#canvas").boundingBox();
+
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page.locator("#versus")).toBeVisible();
+  await expect(page.locator("#canvas .va text")).toContainText("A: The font's drawing");
+  await expect(page.locator("#canvas .vb text")).toContainText("B: Draft");
+  await expect(page.locator("#differences")).toContainText("Points moved: 1, by 33 units at most");
+  await expect(page.locator("#differences")).toContainText("Advance: 869 → ");
+  await expect(page.locator("#canvas .pt")).toHaveCount(0);
+  await expect(page.locator("#canvas g.ghost")).toHaveCount(0);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
+  const lefts = () => page.locator("#canvas .adv").evaluateAll((all) => all.map((l) => Number(l.getAttribute("x1"))));
+  const side = await lefts();
+  expect(side[2] as number).toBeGreaterThan(side[1] as number);
+  await shot(page, "42-compare-side-by-side.png");
+
+  for (const id of ["#undo", "#confirm", "#revert", "#tool-pen"]) await expect(page.locator(id)).toBeDisabled();
+  await expect(page.locator("#panel-glyph")).toHaveAttribute("inert", "");
+  for (const key of ["ArrowRight", "Backspace", "ControlOrMeta+z", "ControlOrMeta+a", "p", "w", "]", "l", "f"])
+    await page.keyboard.press(key);
+  await dragOn(page, [300, 300], [500, 500]);
+  await clickOn(page, 300, 300, 2);
+  await page.waitForTimeout(500);
+  expect(file()).toBe(saved);
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
+
+  await page.getByRole("button", { name: "Over each other" }).click();
+  const over = await lefts();
+  expect(over[2]).toBeCloseTo(over[0] as number, 0);
+  await page.locator(".pick").first().getByRole("button", { name: "v1" }).click();
+  await expect(page.locator("#differences")).toContainText("Points moved: none");
+  await shot(page, "43-compare-over.png");
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => overflow(page)).toBe(0);
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+  await page.getByRole("button", { name: "Leave compare" }).click();
+  await expect(page.locator("#versus")).toBeHidden();
+  await expect(page.locator("#canvas .va")).toHaveCount(0);
+  await expect(page.locator("#canvas")).toHaveAttribute("viewBox", viewBox as string);
+  await expect(page.locator("#panel-glyph")).not.toHaveAttribute("inert", "");
+  await expect(page.locator("#tool-pen")).toBeEnabled();
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#versus")).toBeHidden();
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await page.locator('#grid .cell[title="U+0038"]').click();
+  await expect(page.locator("#versus")).toBeHidden();
+  await expect(page.locator("#glyph-title")).toContainText("U+0038");
+  expect(errors).toEqual([]);
+});
