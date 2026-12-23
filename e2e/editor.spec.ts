@@ -1251,6 +1251,159 @@ test("rulers along the top and the left follow the view, the pointer, the select
   expect(errors).toEqual([]);
 });
 
+test("guides: out of a ruler or by value, moved, locked, snapped to, lined up with, and kept", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const box = (await page.locator("#canvas").boundingBox()) as { x: number; y: number; width: number; height: number };
+  const lines = () =>
+    page
+      .locator("#canvas line.og")
+      .evaluateAll((all) =>
+        all.map((l) => (l.getAttribute("y1") === l.getAttribute("y2") ? `y ${l.getAttribute("y1")}` : `x ${l.getAttribute("x1")}`)),
+      );
+  const list = page.locator("#guide-list button");
+  const status = page.locator("#status");
+  await expect(page.locator("#right")).toContainText("kept in this browser for now");
+  await expect(page.locator("#guide-align")).toBeDisabled();
+  expect(await lines()).toEqual([]);
+
+  await page.locator("#guide-new").fill("300.5");
+  await page.getByRole("button", { name: "Add level" }).click();
+  expect(await lines()).toEqual(["y 300.5"]);
+  await expect(list).toHaveText(["level 300.5 · all glyphs"]);
+  await expect(page.locator("#guide-list button.on")).toHaveCount(1);
+  await expect(page.locator("#canvas text.ro")).toHaveText(["300.5"]);
+  await expect(page.locator("#guide-at")).toHaveValue("300.5");
+
+  await dragOn(page, [202, 278], [220, 303]);
+  expect(await path(page)).toContain("L220 300.5 C");
+  await expect(status).toContainText("Saved");
+  await page.keyboard.press("Meta+z");
+  expect(await path(page)).toBe(AMP);
+  await page.keyboard.press("Escape");
+  const from = await client(page, 202, 278);
+  const to = await client(page, 220, 303);
+  await page.keyboard.down("Alt");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y);
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  expect(await path(page)).not.toContain(" 300.5 C");
+  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("Escape");
+  await dragOn(page, [202, 278], [220, 320]);
+  expect(await path(page)).toContain("L220 320 C");
+  await page.keyboard.press("Meta+z");
+  expect(await path(page)).toBe(AMP);
+
+  await page.keyboard.press("Escape");
+  await clickOn(page, 202, 278);
+  await page.keyboard.down("Shift");
+  await clickOn(page, 707, 653);
+  await page.keyboard.up("Shift");
+  await page.locator("#guide-list button").first().click();
+  await expect(page.locator("#guide-align")).toBeEnabled();
+  await page.locator("#guide-align").click();
+  expect(await path(page)).toMatch(/^M707 300\.5 H202 C76 204\.5 /);
+  await page.keyboard.press("Meta+z");
+  expect(await path(page)).toBe(AMP);
+  await page.keyboard.press("Escape");
+  await clickOn(page, 707, 653);
+  await page.locator("#guide-align").click();
+  expect(await path(page)).toMatch(/^M707 632 L202 278 C/);
+  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("Escape");
+
+  await list.first().click();
+  await page.locator("#guide-at").fill("130");
+  await page.locator("#guide-at").press("Enter");
+  expect(await lines()).toEqual(["y 130"]);
+  const grab = async (x: number, y: number, tx: number, ty: number) => {
+    const a = await client(page, x, y);
+    const b = await client(page, tx, ty);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2);
+    await page.mouse.move(b.x, b.y);
+    await page.mouse.up();
+  };
+  await grab(560, 130, 560, 164.2);
+  expect(await lines()).toEqual(["y 164"]);
+  await expect(list).toHaveText(["level 164 · all glyphs"]);
+  await page.keyboard.press("l");
+  await expect(list).toHaveText(["level 164 · all glyphs · locked"]);
+  await expect(page.locator("#canvas text.og")).toHaveText("164 · locked");
+  await expect(page.locator("#guide-lock")).toHaveText("Unlock guide");
+  await grab(560, 164, 560, 240);
+  expect(await lines()).toEqual(["y 164"]);
+  await expect(status).toContainText("This guide is locked");
+  await page.keyboard.press("Delete");
+  expect(await lines()).toEqual(["y 164"]);
+  await expect(page.locator("#guide-delete")).toBeDisabled();
+  await expect(page.locator("#guide-at")).toBeDisabled();
+
+  const level = await client(page, 0, 120);
+  await page.mouse.move(box.x + 420, box.y + 9);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 60);
+  await page.mouse.move(box.x + 420, level.y);
+  await page.mouse.up();
+  expect(await lines()).toEqual(["y 164", "y 120"]);
+  const upright = await client(page, 450, 0);
+  await page.mouse.move(box.x + 15, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + 300);
+  await page.mouse.move(upright.x, box.y + 300);
+  await page.mouse.up();
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+  await expect(list).toHaveText(["level 164 · all glyphs · locked", "level 120 · all glyphs", "upright 450 · all glyphs"]);
+  await expect(page.locator("#guide-list button.on")).toHaveText("upright 450 · all glyphs");
+  await expect(page.locator("#canvas text.ro")).toHaveText(["164", "120", "450"]);
+  await shot(page, "32-guides.png");
+
+  await dragOn(page, [450, 219], [447, 230]);
+  expect(await path(page)).toContain(" 450 230 M203 284");
+  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("Escape");
+
+  const six = await client(page, 600, 0);
+  await page.mouse.dblclick(six.x, box.y + 9);
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450", "x 600"]);
+  const left = await client(page, 600, 500);
+  await page.mouse.move(left.x, left.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, left.y);
+  await page.mouse.move(box.x + 12, left.y);
+  await page.mouse.up();
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+
+  await list.nth(1).click();
+  await page.locator("#guide-scope").click();
+  await expect(list.nth(1)).toHaveText("level 120 · only &");
+  await page.locator('#grid .cell[title="U+0052"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0052");
+  expect(await lines()).toEqual(["y 164", "x 450"]);
+  await page.locator('#grid .cell[title="U+0026"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+  await expect(list).toHaveText(["level 164 · all glyphs · locked", "level 120 · only &", "upright 450 · all glyphs"]);
+  await page.locator("#guides-show").click();
+  expect(await lines()).toEqual([]);
+  await expect(page.locator("#canvas text.ro")).toHaveCount(0);
+  await dragOn(page, [450, 219], [447, 230]);
+  expect(await path(page)).toContain(" 447 230 M203 284");
+  await page.locator("#guides-show").click();
+  expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(box);
+  expect(errors).toEqual([]);
+});
+
 test("a ghost drawn behind sits by a stated rule, the same whichever glyph of the set is being edited", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

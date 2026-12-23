@@ -718,3 +718,36 @@ export function rulerTicks(from: number, to: number, unitsPerPx: number): { step
   for (let i = Math.ceil((from * 5) / step); (i * step) / 5 <= to; i++) (i % 5 === 0 ? labels : small).push(Math.round(i * step * 2) / 10);
   return { step, labels, small };
 }
+
+/** A straight guide: axis "y" is a level line at that height, axis "x" an upright line at that x. */
+export type Guide = { axis: "x" | "y"; at: number };
+
+/**
+ * Where a dragged point lands. On each axis the nearest guide within reach takes it, and a guide wins over the grid;
+ * with no guide in reach the point goes to a whole number when the grid is on, else it stays.
+ */
+export function snapToGuides(p: Pt, guides: Guide[], reach: number, grid: boolean): Pt {
+  const on = (axis: "x" | "y") => {
+    let best: number | null = null;
+    for (const g of guides)
+      if (g.axis === axis && Math.abs(g.at - p[axis]) <= reach && (best === null || Math.abs(g.at - p[axis]) < Math.abs(best - p[axis])))
+        best = g.at;
+    return best ?? (grid ? Math.round(p[axis]) : p[axis]);
+  };
+  return { x: on("x"), y: on("y") };
+}
+
+/** The guide nearest to a point, measured across the guide, or -1 when none is within reach. */
+export function nearestGuide(guides: Guide[], p: Pt, reach = Number.POSITIVE_INFINITY): number {
+  let best = -1;
+  guides.forEach((g, i) => {
+    const d = Math.abs(g.at - p[g.axis]);
+    if (d <= reach && (best < 0 || d < Math.abs((guides[best] as Guide).at - p[(guides[best] as Guide).axis]))) best = i;
+  });
+  return best;
+}
+
+/** Put points on a guide, each with its handles. A locked point stays where it is. */
+export function alignToGuide(nodes: Node[], guide: Guide): void {
+  for (const n of nodes) moveNode(n, guide.axis === "x" ? guide.at - n.x : 0, guide.axis === "y" ? guide.at - n.y : 0);
+}

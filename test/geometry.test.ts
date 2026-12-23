@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   alignNodes,
+  alignToGuide,
   angleBetween,
   angleGap,
   type Contour,
@@ -19,6 +20,7 @@ import {
   moveHandle,
   moveNode,
   type Node,
+  nearestGuide,
   nearestNode,
   nearestOnContours,
   nearestSegment,
@@ -36,6 +38,7 @@ import {
   setLength,
   setLocked,
   setSmooth,
+  snapToGuides,
   strokeBounds,
   transformContours,
   turnEnds,
@@ -715,5 +718,48 @@ describe("ruler marks", () => {
     const { labels, small } = rulerTicks(301, 349, 0.7);
     expect(labels).toEqual([]);
     expect(small).toEqual([310, 320, 330, 340]);
+  });
+});
+
+describe("guides", () => {
+  const guides = [
+    { axis: "y" as const, at: 300.5 },
+    { axis: "y" as const, at: 306 },
+    { axis: "x" as const, at: 120 },
+  ];
+
+  it("takes a dragged point to a guide in reach, before the grid", () => {
+    expect(snapToGuides({ x: 219.6, y: 302.8 }, guides, 4, true)).toEqual({ x: 220, y: 300.5 });
+    expect(snapToGuides({ x: 219.6, y: 302.8 }, guides, 4, false)).toEqual({ x: 219.6, y: 300.5 });
+    expect(snapToGuides({ x: 117.2, y: 40.3 }, guides, 4, true)).toEqual({ x: 120, y: 40 });
+  });
+
+  it("takes the nearest of two guides in reach, and leaves a point out of reach to the grid", () => {
+    expect(snapToGuides({ x: 0, y: 303.9 }, guides, 4, true).y).toBe(306);
+    expect(snapToGuides({ x: 0, y: 303.1 }, guides, 4, true).y).toBe(300.5);
+    expect(snapToGuides({ x: 0, y: 311.4 }, guides, 4, true).y).toBe(311);
+    expect(snapToGuides({ x: 0, y: 311.4 }, guides, 4, false).y).toBe(311.4);
+    expect(snapToGuides({ x: 0, y: 311.4 }, [], 4, true)).toEqual({ x: 0, y: 311 });
+  });
+
+  it("finds the guide nearest to a point, across the guide", () => {
+    expect(nearestGuide(guides, { x: 500, y: 304 })).toBe(1);
+    expect(nearestGuide(guides, { x: 121, y: 304 })).toBe(2);
+    expect(nearestGuide(guides, { x: 500, y: 320 }, 4)).toBe(-1);
+    expect(nearestGuide([], { x: 0, y: 0 })).toBe(-1);
+  });
+
+  it("puts points on a guide with their handles, and leaves a locked point alone", () => {
+    const [c] = parsePath("M0 0 C10 20 40 50 60 60 L100 90") as [Contour];
+    const [a, b, last] = c.nodes as [Node, Node, Node];
+    setLocked([last], true);
+    alignToGuide([a, b, last], { axis: "y", at: 300.5 });
+    expect([a.y, b.y, last.y]).toEqual([300.5, 300.5, 90]);
+    expect(a.out).toEqual({ x: 10, y: 320.5 });
+    expect(b.in).toEqual({ x: 40, y: 290.5 });
+    expect([a.x, b.x]).toEqual([0, 60]);
+    alignToGuide([a, b], { axis: "x", at: 120 });
+    expect([a.x, b.x, a.y]).toEqual([120, 120, 300.5]);
+    expect(a.out).toEqual({ x: 130, y: 320.5 });
   });
 });

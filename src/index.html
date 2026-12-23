@@ -96,6 +96,25 @@
             </div>
           </div>
         </section>
+        <section>
+          <h2>Guides <span class="kept">kept in this browser for now</span></h2>
+          <div class="row">
+            <input id="guide-new" type="number" step="any" placeholder="at" aria-label="Where a new guide goes" />
+            <div class="group">
+              <button type="button" data-a="guide-add:y" title="A level guide at this height. Or drag one down out of the top ruler.">Add level</button>
+              <button type="button" data-a="guide-add:x" title="An upright guide at this x. Or drag one out of the left ruler.">Add upright</button>
+            </div>
+            <button type="button" data-a="guides-show" id="guides-show" title="Show or hide the guides you added. Hidden guides do not snap.">Show</button>
+          </div>
+          <div id="guide-list" role="listbox" aria-label="Guides you added"></div>
+          <div class="row wrap">
+            <label>At <input id="guide-at" type="number" step="any" data-k="guide-at" aria-label="Where the picked guide is" /></label>
+            <button type="button" data-a="guide-lock" id="guide-lock" title="A locked guide cannot be dragged or deleted; it still snaps and lines up. Key L when no point is selected.">Lock guide</button>
+            <button type="button" data-a="guide-scope" id="guide-scope" title="Keep the picked guide for this glyph only, or for every glyph of the font">This glyph only</button>
+            <button type="button" data-a="guide-delete" id="guide-delete" title="Or drag the guide back onto its ruler, or press Delete when no point is selected">Delete guide</button>
+            <button type="button" data-a="guide-align" id="guide-align" title="Move the selected points onto the picked guide, or onto the nearest guide when none is picked. Locked points stay.">Align points to guide</button>
+          </div>
+        </section>
         <details>
           <summary>More options</summary>
           <div class="row wrap">

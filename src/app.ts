@@ -41,6 +41,7 @@ type Drag =
     }
   | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean; exact?: boolean }
   | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
+  | { kind: "guide"; id: string }
   | { kind: "pen"; ref: Ref; cx: number; cy: number; exact?: boolean };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -63,6 +64,11 @@ type Fit = { sy: number; ty: number };
 let fits: Record<string, Fit> = {};
 let rawView = false;
 let showRulers = localStorage.getItem("moji-rulers") !== "off";
+/** A guide a person added. `glyph` names the one glyph it belongs to, or is null for every glyph of the font. */
+type OwnGuide = G.Guide & { id: string; locked: boolean; glyph: string | null };
+let ownGuides: OwnGuide[] = [];
+let guideSel = "";
+let showGuides = true;
 const RULER = { top: 18, left: 30 };
 /** Where every point of the fitted weight on the canvas was after the last finished edit, in the script's own heights. */
 let known: Set<string> | null = null;
@@ -298,6 +304,71 @@ function strokesMarkup(d: M.Doc): string {
 
 const unit = () => view.w / Math.max(1, svg.clientWidth);
 
+const shownGuides = () => (showGuides ? ownGuides.filter((g) => !g.glyph || g.glyph === key) : []);
+/** Everything a dragged point snaps to and can be lined up with: the guides shown, and the font's own heights. */
+const snapGuides = (): G.Guide[] => [...shownGuides(), ...font.guides.map((g) => ({ axis: "y" as const, at: guideY(g) }))];
+const pickedGuide = () => ownGuides.find((g) => g.id === guideSel);
+const guideName = (g: G.Guide) => `${g.axis === "y" ? "level" : "upright"} ${fmt(g.at, 2)}`;
+
+function saveGuides() {
+  localStorage.setItem(`moji-guides-${font.id}`, JSON.stringify({ guides: ownGuides }));
+}
+
+function loadGuides(id: string) {
+  let list: unknown = [];
+  try {
+    list = JSON.parse(localStorage.getItem(`moji-guides-${id}`) ?? "{}").guides;
+  } catch {}
+  ownGuides = (Array.isArray(list) ? list : [])
+    .filter((g) => g && (g.axis === "x" || g.axis === "y") && Number.isFinite(g.at) && typeof g.id === "string")
+    .slice(0, 200)
+    .map((g) => ({ id: g.id, axis: g.axis, at: g.at, locked: g.locked === true, glyph: typeof g.glyph === "string" ? g.glyph : null }));
+  guideSel = "";
+}
+
+function addGuide(axis: "x" | "y", at: number): OwnGuide {
+  const g = { id: `g${Date.now().toString(36)}${ownGuides.length}`, axis, at, locked: false, glyph: null };
+  ownGuides.push(g);
+  guideSel = g.id;
+  showGuides = true;
+  return g;
+}
+
+function removeGuide(g: OwnGuide | undefined) {
+  if (!g) return;
+  if (g.locked) return setStatus("This guide is locked. Unlock it to move or delete it.");
+  ownGuides = ownGuides.filter((o) => o !== g);
+  if (guideSel === g.id) guideSel = "";
+  guidesChanged();
+}
+
+function guidesChanged() {
+  saveGuides();
+  renderCanvas();
+  renderGuides();
+}
+
+/** The side bar's list of guides and the tools for the picked one. The rows and tools keep their places. */
+function renderGuides() {
+  $("guide-list").innerHTML = ownGuides
+    .map(
+      (g) =>
+        `<button type="button" role="option" aria-selected="${g.id === guideSel}" class="${g.id === guideSel ? "on" : ""}" data-guide="${g.id}">${guideName(g)} · ${g.glyph ? `only ${esc(String.fromCodePoint(Number.parseInt(g.glyph, 16)))}` : "all glyphs"}${g.locked ? " · locked" : ""}</button>`,
+    )
+    .join("");
+  const g = pickedGuide();
+  const at = $<HTMLInputElement>("guide-at");
+  if (document.activeElement !== at) at.value = g ? fmt(g.at, 2) : "";
+  at.disabled = !g || g.locked;
+  $<HTMLButtonElement>("guide-lock").disabled = !g;
+  $("guide-lock").textContent = g?.locked ? "Unlock guide" : "Lock guide";
+  $<HTMLButtonElement>("guide-scope").disabled = !g;
+  $("guide-scope").textContent = g?.glyph ? "All glyphs" : "This glyph only";
+  $<HTMLButtonElement>("guide-delete").disabled = !g || g.locked;
+  $<HTMLButtonElement>("guide-align").disabled = !sel.nodes.length || !snapGuides().length;
+  $("guides-show").classList.toggle("on", showGuides);
+}
+
 const overRuler = (e: { clientX: number; clientY: number }) => {
   const r = svg.getBoundingClientRect();
   return showRulers && (e.clientY - r.top < RULER.top || e.clientX - r.left < RULER.left);
@@ -339,6 +410,16 @@ function rulersMarkup(u: number, x0: number, y0: number, x1: number, y1: number)
     if (y - last >= 10 * u)
       out += `<text class="rg" x="${x0 + 2 * u}" y="${y - 2 * u}" font-size="${fs}" stroke-width="${3 * u}">${fmt(y)}</text>`;
     if (y - last >= 10 * u) last = y;
+  }
+  for (const g of shownGuides()) {
+    if (g.axis === "y" && g.at > y0 + h && g.at < y1) {
+      out += `<line class="ro" x1="${x0}" x2="${x0 + w}" y1="${g.at}" y2="${g.at}"/>`;
+      out += `<text class="ro" x="${x0 + 2 * u}" y="${g.at - 2 * u}" font-size="${fs}" stroke-width="${3 * u}">${fmt(g.at, 2)}</text>`;
+    }
+    if (g.axis === "x" && g.at > x0 + w && g.at < x1) {
+      out += `<line class="ro" x1="${g.at}" x2="${g.at}" y1="${y0}" y2="${y0 + h}"/>`;
+      out += `<text class="ro" x="${g.at + 3 * u}" y="${y0 + 10 * u}" font-size="${fs}" stroke-width="${3 * u}">${fmt(g.at, 2)}</text>`;
+    }
   }
   out += `<rect class="ruler" x="${x0}" y="${y0}" width="${w}" height="${h}"/>`;
   out += `<line class="rp" id="ruler-px" y1="${y0}" y2="${y0 + h}" visibility="hidden"/><line class="rp" id="ruler-py" x1="${x0}" x2="${x0 + w}" visibility="hidden"/>`;
@@ -612,6 +693,17 @@ function renderCanvas() {
     out += `<line class="guide" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
     out += `<text x="${x0 + (38 + (i % 2) * 120) * u}" y="${y - 3 * u}" font-size="${fs}">${esc(g.label)}${y === g.y ? "" : ` · as built ${fmt(y)}`}</text>`;
   });
+  for (const g of shownGuides()) {
+    const on = g.id === guideSel ? " on" : "";
+    const label = `${fmt(g.at, 2)}${g.locked ? " · locked" : ""}${g.glyph ? " · this glyph" : ""}`;
+    if (g.axis === "y") {
+      out += `<line class="og${on}" data-guide="${g.id}" x1="${x0}" x2="${x1}" y1="${g.at}" y2="${g.at}"/>`;
+      out += `<text class="og" x="${x1 - 96 * u}" y="${g.at - 3 * u}" font-size="${fs}">${label}</text>`;
+    } else {
+      out += `<line class="og${on}" data-guide="${g.id}" x1="${g.at}" x2="${g.at}" y1="${y0}" y2="${y1}"/>`;
+      out += `<text class="og" x="${g.at + 4 * u}" y="${y1 - 34 * u}" font-size="${fs}">${label}</text>`;
+    }
+  }
   const metrics = M.docMetrics(d);
   const left = d.mode === "outline" ? 0 : metrics.box ? metrics.box.x0 - d.sides[0] : 0;
   const right = left + metrics.advance;
@@ -951,6 +1043,7 @@ function renderInspector() {
   st += `<div class="fields">${d.mode === "skeleton" ? '<button type="button" data-a="new-stroke">New line (pen)</button>' : ""}<button type="button" data-a="paste">Paste a path…</button>${d.strokes.length > 1 ? '<button type="button" data-a="copy-all">Copy all</button>' : ""}</div>`;
   $("strokes").innerHTML = st;
   if (keep) (document.querySelector(`#right [data-k="${keep}"]`) as HTMLElement | null)?.focus();
+  renderGuides();
 }
 
 const stateOf = (k: string) => M.glyphState(font.weights.map((w) => edits[`${k}-${w}`]));
@@ -972,6 +1065,7 @@ function renderChrome() {
   $("raw-view").hidden = font.mode !== "skeleton" || !font.weights.some(isBold);
   $("raw-view").classList.toggle("on", rawView);
   $("view-rulers").classList.toggle("on", showRulers);
+  renderGuides();
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
   $("ghost-beside").classList.toggle("on", ghostMode === "beside");
@@ -1545,6 +1639,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   for (const b of $("fonts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.font === id);
   $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
   ghostText = font.ghosts;
+  loadGuides(id);
   const align = localStorage.getItem(`moji-ghost-align-${id}`);
   ghostAlign = align === "centre" || align === "right" ? align : "left";
   const other = localStorage.getItem(`moji-other-${id}`);
@@ -1662,7 +1757,7 @@ function hitTest(p: G.Pt): Target | null {
 }
 
 function snapPt(p: G.Pt, off: boolean): G.Pt {
-  return snap && !off ? { x: Math.round(p.x), y: Math.round(p.y) } : p;
+  return snap && !off ? G.snapToGuides(p, snapGuides(), 5 * unit(), true) : p;
 }
 
 function newStroke(): M.Stroke {
@@ -1754,7 +1849,25 @@ function readout(p: G.Pt, extra = "") {
 }
 
 svg.addEventListener("pointerdown", (e) => {
-  if (e.button === 2 || !docs[weight] || (overRuler(e) && e.button === 0 && !spaceDown)) return;
+  if (e.button === 2 || !docs[weight]) return;
+  if (overRuler(e) && e.button === 0 && !spaceDown) {
+    const r = svg.getBoundingClientRect();
+    const [top, side] = [e.clientY - r.top < RULER.top, e.clientX - r.left < RULER.left];
+    if (top && side) return;
+    const at = toDesign(e);
+    const again = e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
+    lastDown = { t: again ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+    if (again) {
+      const along = top ? at.x : at.y;
+      addGuide(top ? "x" : "y", snap ? Math.round(along) : Math.round(along * 100) / 100);
+      return guidesChanged();
+    }
+    const g = addGuide(top ? "y" : "x", top ? at.y : at.x);
+    svg.setPointerCapture(e.pointerId);
+    drag = { kind: "guide", id: g.id };
+    renderCanvas();
+    return renderGuides();
+  }
   inkAtDown = M.docBounds(doc());
   (document.activeElement as HTMLElement | null)?.blur();
   svg.setPointerCapture(e.pointerId);
@@ -1767,7 +1880,15 @@ svg.addEventListener("pointerdown", (e) => {
   const hit = hitTest(p);
   const twice = !e.shiftKey && e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
   lastDown = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
-  if (!hit) {
+  const guide = hit ? undefined : shownGuides()[G.nearestGuide(shownGuides(), p, 4 * unit())];
+  if (guide) {
+    guideSel = guide.id;
+    if (guide.locked) setStatus("This guide is locked. Unlock it to move or delete it.");
+    else drag = { kind: "guide", id: guide.id };
+    renderGuides();
+  } else if (!hit) {
+    guideSel = "";
+    renderGuides();
     if (!e.shiftKey) sel = { nodes: [], seg: null, handle: null };
     drag = { kind: "marquee", start: p, end: p, add: e.shiftKey };
   } else if (hit.type === "ghost" && twice) {
@@ -1849,6 +1970,12 @@ svg.addEventListener("pointermove", (e) => {
   } else if (drag.kind === "marquee") {
     drag.end = p;
     renderCanvas();
+  } else if (drag.kind === "guide") {
+    const g = pickedGuide();
+    if (!g) return;
+    g.at = snap && !e.altKey ? Math.round(p[g.axis]) : Math.round(p[g.axis] * 100) / 100;
+    readout(p, `   guide ${guideName(g)}`);
+    renderCanvas();
   } else if (drag.kind === "nodes") {
     let dx = p.x - drag.start.x;
     let dy = p.y - drag.start.y;
@@ -1895,11 +2022,18 @@ svg.addEventListener("pointermove", (e) => {
   }
 });
 
-svg.addEventListener("pointerup", () => {
+svg.addEventListener("pointerup", (e) => {
   const dr = drag;
   drag = null;
   if (!dr) return;
   if (dr.kind === "pan") rememberView();
+  if (dr.kind === "guide") {
+    const g = pickedGuide();
+    const r = svg.getBoundingClientRect();
+    const back = g && showRulers && (g.axis === "y" ? e.clientY - r.top < RULER.top : e.clientX - r.left < RULER.left);
+    if (back) return removeGuide(g);
+    return guidesChanged();
+  }
   if (dr.kind === "marquee") {
     const x0 = Math.min(dr.start.x, dr.end.x);
     const x1 = Math.max(dr.start.x, dr.end.x);
@@ -2045,13 +2179,15 @@ window.addEventListener("keydown", (e) => {
   else if (k === "ArrowRight") nudge(step, 0);
   else if (k === "ArrowUp") nudge(0, -step);
   else if (k === "ArrowDown") nudge(0, step);
-  else if (k === "Backspace" || k === "Delete") deleteSelected();
+  else if (k === "Backspace" || k === "Delete") sel.nodes.length ? deleteSelected() : removeGuide(pickedGuide());
   else if (k === "v") setTool("select");
   else if (k === "p") setTool("pen");
   else if (k === "Escape" || k === "Enter") {
     if (tool === "pen") setTool("select");
     else {
       sel = { nodes: [], seg: null, handle: null };
+      guideSel = "";
+      renderGuides();
       renderCanvas();
       renderInspector();
     }
@@ -2064,6 +2200,7 @@ window.addEventListener("keydown", (e) => {
     renderChrome();
   } else if (k === "l") {
     if (sel.nodes.length) action(sel.nodes.every((r) => nodeAt(r).locked) ? "unlock" : "lock");
+    else if (pickedGuide()) action("guide-lock");
   } else if (k === "w") {
     const i = font.weights.indexOf(weight);
     setWeight(font.weights[(i + 1) % font.weights.length] as string);
@@ -2112,6 +2249,11 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   const before = snapshot();
   const one = sel.nodes.length === 1 ? nodeAt(sel.nodes[0] as Ref) : null;
   if (k === "ghosts") return;
+  if (k === "guide-at") {
+    const g = pickedGuide();
+    if (g && !g.locked && input.value.trim() !== "" && Number.isFinite(v) && Math.abs(v) <= 1e5) g.at = v;
+    return guidesChanged();
+  }
   if (k === "tag-name") {
     tagName = input.value;
     return;
@@ -2245,6 +2387,26 @@ function action(a: string) {
         .join("\n"),
       "all paths, one per line",
     );
+  if (name === "guide-add") {
+    const box = $<HTMLInputElement>("guide-new");
+    const at = Number(box.value);
+    if (box.value.trim() === "" || !Number.isFinite(at) || Math.abs(at) > 1e5) return setStatus("Type where the guide goes, as a number.");
+    addGuide(index as "x" | "y", at);
+    box.value = "";
+    return guidesChanged();
+  }
+  if (a === "guides-show") {
+    showGuides = !showGuides;
+    return guidesChanged();
+  }
+  if (a === "guide-lock" || a === "guide-scope" || a === "guide-delete") {
+    const g = pickedGuide();
+    if (!g) return;
+    if (a === "guide-delete") return removeGuide(g);
+    if (a === "guide-lock") g.locked = !g.locked;
+    else g.glyph = g.glyph ? null : key;
+    return guidesChanged();
+  }
   if (a === "rulers") {
     showRulers = !showRulers;
     localStorage.setItem("moji-rulers", showRulers ? "on" : "off");
@@ -2282,6 +2444,15 @@ function action(a: string) {
   else if (name === "align" && sel.nodes.length > 1) {
     G.alignNodes(sel.nodes.map(nodeAt), index as G.Alignment, snap);
     wholeNext = snap;
+  } else if (a === "guide-align" && sel.nodes.length) {
+    const nodes = sel.nodes.map(nodeAt);
+    const all = snapGuides();
+    const middle = { x: nodes.reduce((t, n) => t + n.x, 0) / nodes.length, y: nodes.reduce((t, n) => t + n.y, 0) / nodes.length };
+    const to = pickedGuide() ?? all[G.nearestGuide(all, middle)];
+    if (!to) return;
+    G.alignToGuide(nodes, to);
+    wholeNext = snap;
+    if (nodes.some((n) => n.locked)) setStatus(LOCKED);
   } else if ((a === "corner" || a === "smooth") && one) G.setSmooth(contourAt(one), one.n, a === "smooth");
   else if (a === "line" && sel.seg) G.segmentToLine(contourAt(sel.seg), sel.seg.i);
   else if (a === "curve" && sel.seg) G.segmentToCurve(contourAt(sel.seg), sel.seg.i);
@@ -2387,6 +2558,13 @@ $("right").addEventListener("change", (e) => {
 $("right").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
   if (b) action(b.dataset.a as string);
+});
+$("guide-list").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-guide]");
+  if (!b) return;
+  guideSel = b.dataset.guide as string;
+  renderCanvas();
+  renderGuides();
 });
 $("fonts").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-font]");
