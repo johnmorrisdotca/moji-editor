@@ -22,7 +22,7 @@ Pick a font, open a character, and drag its lines and curves on a large grid.</p
 
 It is made for fonts that are drawn from code as stroked centre lines: you edit the centre line and its stroke width, and the stroked shape is shown as you go, in Regular and Bold. Any other TTF or OTF opens as outlines. "Moji" (文字) is Japanese for letters and characters.
 
-中心線に太さをつけて描く方式の、コードで作るフォントに向いています。中心線と線の太さを直すと、標準と太字の形がその場で表示されます。それ以外の TTF や OTF は、輪郭を直す形で開きます。「Moji」は日本語の「文字」のことです。
+このエディターは、中心線に太さをつけて描く、コードで作るフォント向けです。中心線と線の太さを直すと、太さをつけた形が、標準と太字でその場に表示されます。それ以外の TTF や OTF は、輪郭として開きます。「Moji」は日本語の「文字」のことです。
 
 - Edit points, handles, lines, stroke widths, side spaces and advance, with snapping, rulers, guides and undo.
 - Compare by eye: ghost characters behind or beside, a locked reference you can move anywhere, the other weight, and the widest and narrowest letters.
@@ -30,15 +30,15 @@ It is made for fonts that are drawn from code as stroked centre lines: you edit 
 - Make a comparison sheet as a PNG: your characters in every weight, each draft before and after, and your own words at three sizes.
 - Every change is a small text file (JSON) that a person or a build script can read.
 
-- 点、ハンドル、線、線の太さ、左右の余白、送り幅を直せます。吸着、ものさし、ガイド、元に戻す機能があります。
-- 目で見比べられます。ほかの文字を後ろや横に薄く表示したり、固定した見本を好きな場所に置いたり、もう一方の太さや、いちばん幅の広い文字と狭い文字を重ねたりできます。
-- 版に名前を付けて残し、決定版を選べます。二つの版を重ねて、何が変わったかを確認できます。
-- 見比べ用の画像（PNG）を作れます。選んだ文字をすべての太さで並べ、下書きの前後と、好きな言葉を三つの大きさで載せます。
+- 点、ハンドル、線、線の太さ、左右の余白、送り幅を直せます。スナップ、ルーラー、ガイド、元に戻す機能があります。
+- 目で見比べられます。ほかの文字を後ろや横に薄く表示したり、固定した見本を好きな場所に置いたり、もう一方の太さや、いちばん幅の広い文字・狭い文字と比べたりできます。
+- 版に名前を付けて残し、決定版を選べます。好きな二つの版を重ねて、何が変わったかを確認できます。
+- 見比べ用の画像（PNG）を作れます。選んだ文字をすべての太さで並べ、下書きがある文字の変更前と変更後、好きな言葉を三つの大きさで載せます。
 - 変更はすべて小さなテキストファイル（JSON）になります。人が読むことも、ビルドのスクリプトで読むこともできます。
 
 The editor does not build fonts. It writes down what you changed, and you or your font's build apply it to the source.
 
-このエディターはフォントのビルドはしません。変更した内容を書き出すので、それをフォントの元データに反映するのは、ご自身か、フォントのビルドの仕組みです。
+このエディターはフォントをビルドしません。変更した内容を書き出すので、フォントの元データへの反映は、ご自身で行うか、フォントのビルドに任せます。
 
 ## Try it / 試してみる
 
@@ -54,13 +54,13 @@ pnpm start        # http://localhost:9375
 
 No font is built into the editor, so the page opens on **Add font**. If you have no font to hand, run `node e2e/fixture.ts`: it makes some made-up sample fonts in `test-results/fixture`. Give that folder's full path to "Look in a folder".
 
-このエディターにはフォントが入っていないので、最初は「Add font」（フォントを追加）の画面が開きます。手元にフォントがない場合は、`node e2e/fixture.ts` を実行すると、`test-results/fixture` に試し用のフォントができます。そのフォルダーのフルパスを「Look in a folder」（フォルダーの中を探す）に入れてください。
+このエディターにはフォントが入っていないので、最初は「Add font」（フォントを追加）の画面が開きます。手元にフォントがない場合は、`node e2e/fixture.ts` を実行すると、`test-results/fixture` に架空のサンプルフォントがいくつかできます。そのフォルダーのフルパスを「Look in a folder」（フォルダーの中を探す）に入れてください。
 
 ## Adding a font / フォントの追加
 
 **From a folder.** Type the folder that holds your font repositories, press "Look" and tick the fonts it found, or give one font's own folder. Looking only reads file names and font headers.
 
-フォルダーから追加する場合は、フォントのリポジトリが入っているフォルダーを入力して「Look」を押し、見つかったフォントにチェックを入れます。フォント一つ分のフォルダーを直接指定することもできます。探すときは、ファイル名とフォントの見出し情報を読むだけです。
+フォルダーから追加する場合は、フォントのリポジトリが入っているフォルダーの場所を入力して「Look」（探す）を押し、見つかったフォントにチェックを入れます。フォント一つ分のフォルダーを直接指定することもできます。探すときは、ファイル名とフォントのヘッダーを読むだけです。
 
 **From a git address, read only.** Give the `https://` address of a public repository. Its newest state is copied into the editor's own folder, nothing in the copy is ever run, and the copy is never written to. What you change is kept beside it, in the editor's folder.
 
@@ -70,7 +70,7 @@ git のアドレスから追加する場合は、公開リポジトリの `https
 
 In the font's own repository, in one folder named `moji-editor`, so it can be committed with the font and opened again by anyone who has the repository.
 
-フォント自身のリポジトリの中にある `moji-editor` フォルダーに保存します。フォントと一緒にコミットでき、リポジトリを持っている人なら誰でも続きを開けます。
+フォント自身のリポジトリの中にある `moji-editor` フォルダーに保存します。フォントと一緒にコミットでき、リポジトリを持っている人なら誰でも開き直せます。
 
 ```
 <your font's repository>/
@@ -84,7 +84,7 @@ In the font's own repository, in one folder named `moji-editor`, so it can be co
 
 A change is saved about a third of a second after you make it. The editor writes inside `moji-editor/` and nowhere else in your repository. For a read-only font the same files are kept in the editor's `data/overlay/` folder.
 
-変更は、行ってから約 0.3 秒後に保存されます。リポジトリの中でエディターが書き込むのは `moji-editor/` の中だけです。読み取り専用のフォントの場合は、同じファイルをエディターの `data/overlay/` フォルダーに保存します。
+変更すると、約 0.3 秒後に保存されます。リポジトリの中でエディターが書き込むのは `moji-editor/` の中だけです。読み取り専用のフォントの場合は、同じファイルをエディターの `data/overlay/` フォルダーに保存します。
 
 `pnpm confirmed <font id>` lists the characters you have confirmed, with the lines each one replaces. Every file's format is in [Fonts and files](./docs/guides/fonts-and-files.md).
 
@@ -94,9 +94,9 @@ A change is saved about a third of a second after you make it. The editor writes
 
 Single keys work only when no text box has the focus. On systems other than a Mac, use Ctrl for ⌘ and Alt for ⌥.
 
-一文字のショートカットは、文字の入力欄を使っていないときだけ働きます。Mac 以外では、⌘ の代わりに Ctrl、⌥ の代わりに Alt を使います。
+キー一つのショートカットは、文字の入力欄を使っていないときだけ働きます。Mac 以外では、⌘ の代わりに Ctrl、⌥ の代わりに Alt を使います。
 
-| Keys / キー | What it does / 働き |
+| Keys / キー | What it does / 機能 |
 |---|---|
 | `V` · `P` | Select tool · Pen tool<br>選択ツール・ペンツール |
 | `⌘Z` · `⇧⌘Z` | Undo · Redo<br>元に戻す・やり直す |
@@ -104,7 +104,7 @@ Single keys work only when no text box has the focus. On systems other than a Ma
 | `←` `↑` `→` `↓` | Move by 1 unit; with `⇧` 10, with `⌥` 0.1<br>1 ユニット移動（`⇧` で 10、`⌥` で 0.1） |
 | `⌫` · `Delete` | Delete the selected points or guide<br>選んだ点やガイドを削除 |
 | `Esc` · `Enter` | Clear the selection, or leave the pen; `Esc` also leaves a text box or a comparison<br>選択を解除、またはペンを終了。`Esc` は入力欄や比較表示からも抜けます |
-| `F` · `B` · `S` | Show the stroked shape · the built outline · snapping<br>太さのある形の表示・ビルド済み輪郭の表示・吸着の切り替え |
+| `F` · `B` · `S` | Show the stroked shape · the built outline · snapping<br>太さをつけた形の表示・ビルド済み輪郭の表示・スナップの切り替え |
 | `L` | Lock or unlock the selected points or guide<br>選んだ点やガイドの固定と解除 |
 | `W` | Switch weight<br>太さを切り替える |
 | `[` · `]` | Previous · next character of the ghost box<br>ゴーストの欄の前の文字・次の文字 |
@@ -112,14 +112,14 @@ Single keys work only when no text box has the focus. On systems other than a Ma
 | `Space` + drag / ドラッグ | Pan<br>画面の移動 |
 | `⇧` + drag / ドラッグ | A point level or upright; a handle at its angle<br>点は水平か垂直に、ハンドルは角度を保って移動 |
 | `⌘` + drag / ドラッグ | Both handles the same length<br>両側のハンドルを同じ長さに |
-| `⌥` + drag / ドラッグ | No snapping<br>吸着せずに移動 |
-| Double-click / ダブルクリック | On a line, add a point; on a point, corner or smooth<br>線の上では点を追加、点の上では角と滑らかの切り替え |
+| `⌥` + drag / ドラッグ | No snapping<br>スナップせずに移動 |
+| Double-click / ダブルクリック | On a line, add a point; on a point, corner or smooth<br>線の上では点を追加、点の上では角の点と滑らかな点の切り替え |
 
 ## A font's exporter / フォントの書き出しプログラム
 
 A font whose characters are drawn by its own script shows its centre lines in one of two ways. Either its folder holds them as a file, `moji-editor/centre-lines.json`, or it brings a small program of its own, named in `font.json`, which the editor runs from the font's folder:
 
-自分のスクリプトで文字を描くフォントは、二つの方法のどちらかで中心線を表示します。一つは、中心線をまとめたファイル `moji-editor/centre-lines.json` をフォルダーに置く方法です。もう一つは、フォント側の小さなプログラムを `font.json` に指定する方法で、エディターはフォントのフォルダーからそのプログラムを実行します。
+独自のスクリプトで文字を描くフォントでは、中心線を表示する方法が二つあります。一つは、中心線をまとめたファイル `moji-editor/centre-lines.json` をフォルダーに置く方法です。もう一つは、フォント側の小さなプログラムを `font.json` に指定する方法で、エディターはフォントのフォルダーからそのプログラムを実行します。
 
 ```json
 { "adapter": { "script": "sources/build.py", "exporter": "moji-editor/export.py", "python": "python3" } }
@@ -142,10 +142,10 @@ The program writes the centre lines file to the path it is given. It is run only
 - It never listens beyond your own computer (127.0.0.1), and it refuses changes asked for by any other web page.
 
 - git のアドレスからコピーしたフォントの中身は、一切実行しません。
-- 自分のフォント一覧で許可しないかぎり、フォントのプログラムは実行しません。フォントのフォルダーに何が書かれていても、実行は有効になりません。
+- 自分のフォント一覧で許可しないかぎり、フォントのプログラムは実行しません。フォントのフォルダーに何が書かれていても、実行できるようにはなりません。
 - フォントのリポジトリでは `moji-editor/` の外に書き込みません。読み取り専用のフォントには何も書き込みません。
 - リポジトリで git を実行することはないので、コミットはご自身で行います。git を使うのは、指定されたアドレスをコピーするときだけです。
-- 接続を受け付けるのは自分のパソコン（127.0.0.1）からだけです。ほかのウェブページからの変更の要求は断ります。
+- 接続を受け付けるのは自分のパソコン（127.0.0.1）からだけです。ほかのウェブページから変更を求められても断ります。
 
 ## Development / 開発
 
@@ -156,7 +156,7 @@ pnpm test:browser                            # Playwright, on made-up fonts buil
 
 There is no framework and no bundler: the server removes the types from the TypeScript and the browser loads the modules as they are. See [Contributing](./CONTRIBUTING.md).
 
-フレームワークもバンドラーも使っていません。サーバーが TypeScript から型の記述を取り除き、ブラウザーがそのモジュールを直接読み込みます。詳しくは[開発への参加（英語）](./CONTRIBUTING.md)をご覧ください。
+フレームワークもバンドラーも使っていません。サーバーが TypeScript から型の記述を取り除き、ブラウザーがそのモジュールをそのまま読み込みます。詳しくは[開発への参加（英語）](./CONTRIBUTING.md)をご覧ください。
 
 ## Licence and credits / ライセンスとクレジット
 
