@@ -2644,5 +2644,13 @@ test("what is shown is kept with the font, so another browser finds the same swi
     null,
     null,
   ]);
+
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
+  await expect(page.locator("#preview-text")).toHaveValue("ABC abc 123");
+  await page.locator("#view-fill").click();
+  const outline = () => JSON.parse(readFileSync(join(folder("sample-outline"), "font.json"), "utf8"));
+  await expect.poll(() => (existsSync(join(folder("sample-outline"), "font.json")) ? outline().view?.shape : "not yet")).toBe(false);
+  expect(outline().preview).toBe("");
   expect(errors).toEqual([]);
 });
