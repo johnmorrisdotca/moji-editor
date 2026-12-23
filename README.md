@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/johnmorrisdotca/moji-editor/main/docs/images/editor.png" alt="Moji Editor with an ampersand open: its centre lines and points over the stroked shape on a grid, an 8 standing beside it, the characters of a sample font on the left and a line of preview text below" width="1200"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/johnmorrisdotca/moji-editor/main/docs/images/editor.png" alt="Moji Editor with the R of the Asanova font open: its centre lines and points over the stroked shape on a grid, a P standing beside it, the font's characters on the left and the line ASANOVA R&amp;D SALT &amp; PEPPER below" width="1200"></p>
 
 <h1 align="center">Moji Editor <sub>文字エディター</sub></h1>
 
@@ -164,6 +164,6 @@ MIT, see [LICENSE](./LICENSE). The fonts you open keep their own licences.
 
 ライセンスは MIT です（[LICENSE](./LICENSE)）。開いたフォントには、それぞれのライセンスがそのまま適用されます。
 
-The editor uses [opentype.js](https://github.com/opentypejs/opentype.js) (MIT) to read font files. It is developed with [TypeScript](https://www.typescriptlang.org/) (Apache-2.0), [Biome](https://biomejs.dev/) (MIT or Apache-2.0), [Vitest](https://vitest.dev/) (MIT) and [Playwright](https://playwright.dev/) (Apache-2.0). The picture above shows a made-up sample font, made for the editor's tests.
+The editor uses [opentype.js](https://github.com/opentypejs/opentype.js) (MIT) to read font files. It is developed with [TypeScript](https://www.typescriptlang.org/) (Apache-2.0), [Biome](https://biomejs.dev/) (MIT or Apache-2.0), [Vitest](https://vitest.dev/) (MIT) and [Playwright](https://playwright.dev/) (Apache-2.0). The picture above shows [Asanova](https://github.com/johnmorrisdotca/asanova), a font under the [SIL Open Font License 1.1](https://github.com/johnmorrisdotca/asanova/blob/main/OFL.txt). It is not part of the editor.
 
-フォントファイルの読み込みには [opentype.js](https://github.com/opentypejs/opentype.js)（MIT）を使っています。開発には [TypeScript](https://www.typescriptlang.org/)（Apache-2.0）、[Biome](https://biomejs.dev/)（MIT または Apache-2.0）、[Vitest](https://vitest.dev/)（MIT）、[Playwright](https://playwright.dev/)（Apache-2.0）を使っています。上の画像に写っているのは、エディターのテスト用に作った架空のフォントです。
+フォントファイルの読み込みには [opentype.js](https://github.com/opentypejs/opentype.js)（MIT）を使っています。開発には [TypeScript](https://www.typescriptlang.org/)（Apache-2.0）、[Biome](https://biomejs.dev/)（MIT または Apache-2.0）、[Vitest](https://vitest.dev/)（MIT）、[Playwright](https://playwright.dev/)（Apache-2.0）を使っています。上の画像に写っているのは [Asanova](https://github.com/johnmorrisdotca/asanova) というフォントで、[SIL Open Font License 1.1](https://github.com/johnmorrisdotca/asanova/blob/main/OFL.txt) で公開されています。エディターには含まれていません。
