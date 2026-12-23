@@ -1,0 +1,90 @@
+# Fude Glyphs
+
+A small glyph editor that runs on your own machine. Pick one of your fonts, see all its characters, click one, and drag its lines and curves on a large grid, as in a vector drawing program. Every change is saved as a small file that a person or a build script can read.
+
+It is made for fonts that are **drawn from code as stroked centre lines** (Asanova is the first): you edit the centre line and its stroke width, and the stroked shape is shown live in Regular and Bold. Any other TTF or OTF opens in plain **outline** mode.
+
+"Fude" (筆) is a writing brush.
+
+## Start
+
+```sh
+pnpm install
+pnpm start        # http://localhost:9127
+```
+
+Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to font files in the font projects beside this one; nothing is copied here). For a font with a `skeleton` entry, the server reads the font's build script on start and keeps its centre lines in `data/` (git-ignored); `pnpm export` reads them again by hand.
+
+## Using it
+
+- **Top bar:** font, weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, the outline from the built font file, snapping), zoom.
+- **Left:** every character of the font. Click one to open it. A red dot marks a glyph with a saved edit. Type a character or `U+0026` in the box to jump.
+- **Canvas:** the glyph with its guides (cap height, baseline, bar and round centre lines, left edge and advance). Drag points and handles; drag a line to move it; double-click a line to add a point, a point to switch corner and smooth. The keys are listed at the bottom of the window.
+- **Right:** type coordinates, a line's angle and length, a handle's angle and length; turn a line straight or curved; set each line's stroke width and where it is cut flat; copy a path out or paste one in.
+- **Reference angle:** click a line of a ghost glyph (or select a line and press "Use selected"), then select a line or handle and press "Apply". Angles are as seen on screen: 0° is level, 90° is upright, always 0 to 180, and applying one never flips a line over.
+- **Ghost glyphs:** other glyphs of the same font shown faintly behind or beside the one being edited.
+- **Bottom:** a line of preview text in every weight, drawn with the edits.
+
+"Same lines in both weights" is on when Regular and Bold draw the same centre line in the font script: a change in one weight is then copied to the other, and only the stroke widths differ.
+
+## Where edits are saved
+
+One file per glyph and weight, written by the local server as you work (about a third of a second after each change):
+
+```
+edits/<font id>/<codepoint, hex>-<weight>.json     e.g. edits/asanova/0026-Regular.json
+```
+
+`edits/` is git-ignored. "Revert glyph" deletes the glyph's files. The tool never writes into a font's own repository.
+
+```json
+{
+  "format": "fude-glyphs/1",
+  "font": "asanova",
+  "weight": "Regular",
+  "codepoint": "0026",
+  "char": "&",
+  "mode": "skeleton",
+  "strokes": [
+    { "d": "M720 640 L202 278 C60 170 155 49 307 49 Q450 49 450 219", "width": 105, "weight": 105, "gain": null, "trim": [-50, 700] }
+  ],
+  "sides": [62, 62],
+  "advance": null,
+  "linked": true,
+  "original": [{ "d": "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219", "width": 105 }],
+  "space": { "unitsPerEm": 1000, "baseline": 700, "yDown": true },
+  "savedAt": "2026-12-23T02:00:00.000Z"
+}
+```
+
+- `strokes`: one entry per stroked line, in the font script's order. `d` is an SVG path in the font script's own coordinates (y grows downwards; for Asanova the cap height is 0 and the baseline 700). A path keeps the script's style: `H` and `V` for level and upright lines, `Q` where a curve is still quadratic, at most two decimals.
+- `width` is the stroke width drawn in this weight; `0` means a filled shape. `weight` and `gain` are what the font script passes to `stroke()`: in Bold, `width = round(weight × gain)`, and changing the width in Bold changes `gain`.
+- `trim` is `[top, bottom]` where the stroke is cut flat, or `null`.
+- `sides` are the left and right side bearings; `advance` is a fixed advance, or `null` when it comes from the shape.
+- `original` is what the font had when the edit was made, to find the string to replace.
+- A line that the font script scales, flips or builds from another glyph also carries `matrix` and `sourceD`: the same line mapped back to the script's coordinates.
+- In **outline** mode there is one entry in `strokes` with `width: 0`: the closed contours of the glyph, with y growing downwards and the baseline at `space.baseline` (`y_font = baseline − y`). TrueType's quadratic curves are kept as `Q` until a point on them is moved; then they become cubic `C`.
+
+## What it does not do yet
+
+- It does not build fonts. Edits are files for a person or a script to apply to the font's source.
+- The stroked shape is drawn by the browser (butt ends, round joins, a clip for the cut). It matches the built outline closely but is not the build: press "Built" to lay the outline from the font file behind it.
+- Asanova's build squeezes a tall Bold glyph to Regular's height. The canvas shows Bold before that squeeze; the preview text shows it after.
+- The preview text has no kerning.
+- Arcs (`A`) in a pasted path are refused.
+- Pinch-zoom works in Chrome and Safari; other gestures are the ones listed in the window.
+
+## Checks
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test     # Biome, TypeScript, Vitest (geometry and file format)
+pnpm test:browser                            # Playwright on port 9128, edits go to test-results/
+```
+
+## Built with
+
+[opentype.js](https://github.com/opentypejs/opentype.js) (MIT) reads the font files. Everything else is this repository's own code: no framework and no bundler.
+
+## Licence
+
+MIT. See `LICENSE`. The fonts it opens keep their own licences.
