@@ -408,11 +408,17 @@ h2 {
   background: #f5d0fe;
   color: inherit;
 }
-#right h2 .kept {
-  margin-left: 6px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
+#kept {
+  flex: none;
+  height: 96px;
+  overflow: auto;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #6b6f6c;
+  overflow-wrap: anywhere;
+}
+#kept .warn {
+  color: var(--red);
 }
 #guide-new,
 #guide-at {
@@ -469,8 +475,15 @@ h2 {
   resize: vertical;
   margin-top: 4px;
 }
-#filters {
+#filters,
+#fonts {
+  flex: none;
   flex-wrap: wrap;
+}
+#link-wrap[hidden],
+#view-built[hidden] {
+  display: inline-flex;
+  visibility: hidden;
 }
 #ghosts {
   flex: 1;

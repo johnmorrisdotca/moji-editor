@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { ENV } from "./e2e/fixture.ts";
 
 const port = Number(process.env.MOJI_TEST_PORT);
 if (!Number.isInteger(port) || port < 9376 || port > 9399)
@@ -10,9 +11,9 @@ export default defineConfig({
   reporter: "list",
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 1600, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"] },
   webServer: {
-    command: `node server/server.ts ${port}`,
+    command: `node e2e/fixture.ts && node server/server.ts ${port}`,
     url: `http://localhost:${port}/api/fonts`,
     reuseExistingServer: false,
-    env: { MOJI_EDITS_DIR: "test-results/edits" },
+    env: ENV,
   },
 });

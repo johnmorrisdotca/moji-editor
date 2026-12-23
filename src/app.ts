@@ -14,8 +14,16 @@ type FontDetail = {
   glyphs?: Record<string, Record<string, M.GlyphData>>;
   preview: string;
   ghosts: string;
+  ghostInk: G.InkAlign;
+  licence: string;
+  store: Store;
+  problems: string[];
+  script: { name: string; allowed: boolean } | null;
+  lines: string;
   refresh?: string;
 };
+/** Where the open font's work is kept: its own folder, this editor's folder of before, or this editor's copy of a read-only font. */
+type Store = { kind: "folder" | "legacy" | "overlay"; where: string; made: boolean };
 type Ref = { s: number; c: number; n: number };
 type SegRef = { s: number; c: number; i: number };
 type HandleRef = Ref & { which: "in" | "out" };
@@ -65,7 +73,7 @@ let fits: Record<string, Fit> = {};
 let rawView = false;
 let showRulers = localStorage.getItem("moji-rulers") !== "off";
 /** A guide a person added. `glyph` names the one glyph it belongs to, or is null for every glyph of the font. */
-type OwnGuide = G.Guide & { id: string; locked: boolean; glyph: string | null };
+type OwnGuide = G.Guide & { id: string; label: string; locked: boolean; glyph: string | null };
 let ownGuides: OwnGuide[] = [];
 let guideSel = "";
 let showGuides = true;
@@ -246,6 +254,41 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   return r.json();
 }
 
+/** Write something of the open font. Each answer says where the font's work is kept now, so a move shows at once. */
+async function send(method: "PUT" | "DELETE", url: string, body?: string): Promise<{ saved?: string }> {
+  const id = font.id;
+  const got = await getJson<{ saved?: string; store?: Store }>(url, {
+    method,
+    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }),
+  });
+  if (got.store && font.id === id) {
+    font.store = got.store;
+    renderKept();
+  }
+  return got;
+}
+
+const fileOf = (k: string, w: string) => `${font.store.where}${font.store.kind === "legacy" ? "" : "/glyphs"}/${k}-${w}.json`;
+
+function renderKept() {
+  const s = font.store;
+  const where =
+    s.kind === "folder"
+      ? `${s.made ? "Kept" : "Will be kept"} in the font's own folder: ${s.where}${s.made ? "" : " (made on the first save)"}`
+      : s.kind === "legacy"
+        ? `Kept in this editor: ${s.where}. The font's repository has no moji-editor folder yet.`
+        : `This font is read-only here. Your changes are kept in this editor: ${s.where}`;
+  const lines =
+    font.mode === "skeleton"
+      ? `Centre lines from ${font.lines}.`
+      : font.script && !font.script.allowed
+        ? `Outlines from the font file. The font names a script (${font.script.name}); it is not run unless your font list allows it.`
+        : "Outlines from the font file.";
+  const rows = [where, lines, ...(font.licence ? [`Licence: ${font.licence}`] : []), ...font.problems.map((p) => `Problem: ${p}`)];
+  $("kept").innerHTML = rows.map((r) => `<div${r.startsWith("Problem") ? ' class="warn"' : ""}>${esc(r)}</div>`).join("");
+  $("kept").title = rows.join("\n");
+}
+
 async function ensureOutlines(w: string, keys: string[]) {
   outlineCache[w] ??= {};
   const cache = outlineCache[w];
@@ -311,23 +354,53 @@ const pickedGuide = () => ownGuides.find((g) => g.id === guideSel);
 const guideName = (g: G.Guide) => `${g.axis === "y" ? "level" : "upright"} ${fmt(g.at, 2)}`;
 
 function saveGuides() {
-  localStorage.setItem(`moji-guides-${font.id}`, JSON.stringify({ guides: ownGuides }));
+  send("PUT", `/api/guides/${font.id}`, JSON.stringify({ guides: ownGuides })).catch((e: Error) => {
+    setStatus(`Could not save the guides: ${e.message}`);
+  });
 }
 
-function loadGuides(id: string) {
-  let list: unknown = [];
-  try {
-    list = JSON.parse(localStorage.getItem(`moji-guides-${id}`) ?? "{}").guides;
-  } catch {}
-  ownGuides = (Array.isArray(list) ? list : [])
-    .filter((g) => g && (g.axis === "x" || g.axis === "y") && Number.isFinite(g.at) && typeof g.id === "string")
-    .slice(0, 200)
-    .map((g) => ({ id: g.id, axis: g.axis, at: g.at, locked: g.locked === true, glyph: typeof g.glyph === "string" ? g.glyph : null }));
+/** The font's guides, from where its work is kept. Guides an earlier version kept in this browser are moved there once. */
+async function loadGuides(id: string) {
+  ownGuides = (await getJson<{ guides: OwnGuide[] }>(`/api/guides/${id}`)).guides;
   guideSel = "";
+  const before = localStorage.getItem(`moji-guides-${id}`);
+  if (!before) return;
+  if (!ownGuides.length) {
+    try {
+      const sent = await getJson<{ guides: OwnGuide[] }>(`/api/guides/${id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: before,
+      });
+      ownGuides = sent.guides;
+    } catch {
+      return;
+    }
+  }
+  localStorage.removeItem(`moji-guides-${id}`);
+}
+
+let settingsTimer = 0;
+let settingsDue = false;
+/** The preview text, the ghost characters and the ghost rule go with the font, a moment after the last change. */
+function saveSettings() {
+  settingsDue = true;
+  clearTimeout(settingsTimer);
+  settingsTimer = window.setTimeout(sendSettings, 500);
+}
+
+function sendSettings() {
+  clearTimeout(settingsTimer);
+  if (!settingsDue) return;
+  settingsDue = false;
+  const body = JSON.stringify({ preview: $<HTMLInputElement>("preview-text").value, references: ghostText, ghostInk: ghostAlign });
+  send("PUT", `/api/settings/${font.id}`, body).catch((e: Error) => {
+    setStatus(`Could not save the font's settings: ${e.message}`);
+  });
 }
 
 function addGuide(axis: "x" | "y", at: number): OwnGuide {
-  const g = { id: `g${Date.now().toString(36)}${ownGuides.length}`, axis, at, locked: false, glyph: null };
+  const g = { id: `g${Date.now().toString(36)}${ownGuides.length}`, axis, at, label: "", locked: false, glyph: null };
   ownGuides.push(g);
   guideSel = g.id;
   showGuides = true;
@@ -1198,19 +1271,11 @@ async function saveNow(note?: string) {
     edits[`${k}-${w}`] = file;
     differs.delete(k);
     const body = JSON.stringify(file);
-    jobs.push(
-      getJson(`/api/edits/${font.id}/${k}-${w}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body,
-        keepalive: body.length < 60000,
-      }),
-    );
+    jobs.push(send("PUT", `/api/edits/${font.id}/${k}-${w}`, body));
   }
   try {
     await Promise.all(jobs);
-    if (!dirty)
-      setStatus(jobs.length ? `${note ?? `Saved ${new Date().toLocaleTimeString()}`} · edits/${font.id}/${k}-${weight}.json` : "");
+    if (!dirty) setStatus(jobs.length ? `${note ?? `Saved ${new Date().toLocaleTimeString()}`} · ${fileOf(k, weight)}` : "");
   } catch (e) {
     setStatus(`Could not save: ${(e as Error).message}`);
   }
@@ -1580,7 +1645,7 @@ async function openGlyph(k: string, keepSet = false) {
   redoStack = histories.get(k)?.redo ?? [];
   dirty = false;
   docCache = new Map();
-  setStatus(saved ? `Edited · edits/${font.id}/${k}-${weight}.json` : "");
+  setStatus(saved ? `Edited · ${fileOf(k, weight)}` : "");
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
   const after = before === null ? null : inkX();
   if (before !== null && after !== null) {
@@ -1625,7 +1690,9 @@ function renderGrid() {
 
 async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   if (font) await saveNow();
+  if (font) sendSettings();
   [font, edits] = await Promise.all([getJson<FontDetail>(`/api/fonts/${id}`), getJson<Record<string, M.EditFile>>(`/api/edits/${id}`)]);
+  renderKept();
   outlineCache = {};
   docCache = new Map();
   keyOfCp = new Map(font.chars);
@@ -1639,9 +1706,16 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   for (const b of $("fonts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.font === id);
   $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
   ghostText = font.ghosts;
-  loadGuides(id);
+  await loadGuides(id);
+  ghostAlign = font.ghostInk;
   const align = localStorage.getItem(`moji-ghost-align-${id}`);
-  ghostAlign = align === "centre" || align === "right" ? align : "left";
+  if (align) {
+    if (align === "centre" || align === "right") {
+      ghostAlign = align;
+      saveSettings();
+    }
+    localStorage.removeItem(`moji-ghost-align-${id}`);
+  }
   const other = localStorage.getItem(`moji-other-${id}`);
   otherMode = other === "over" || other === "beside" ? other : "";
   differs.clear();
@@ -2338,7 +2412,7 @@ function action(a: string) {
   }
   if (name === "ghost-align") {
     ghostAlign = index as G.InkAlign;
-    localStorage.setItem(`moji-ghost-align-${font.id}`, ghostAlign);
+    saveSettings();
     renderCanvas();
     return renderChrome();
   }
@@ -2543,7 +2617,7 @@ async function revert() {
     return;
   clearTimeout(saveTimer);
   dirty = false;
-  await Promise.all(font.weights.map((w) => getJson(`/api/edits/${font.id}/${key}-${w}`, { method: "DELETE" })));
+  await Promise.all(font.weights.map((w) => send("DELETE", `/api/edits/${font.id}/${key}-${w}`)));
   for (const w of font.weights) delete edits[`${key}-${w}`];
   differs.delete(key);
   undoStack = [];
@@ -2605,9 +2679,13 @@ $("linked").addEventListener("change", () => {
   linked = want;
   touch();
 });
-$("preview-text").addEventListener("input", renderPreview);
+$("preview-text").addEventListener("input", () => {
+  renderPreview();
+  saveSettings();
+});
 $("ghosts").addEventListener("input", () => {
   ghostText = $<HTMLInputElement>("ghosts").value;
+  saveSettings();
   if (!handView) fitView();
   renderCanvas();
   renderChrome();
@@ -2644,6 +2722,7 @@ $("other").addEventListener("click", (e) => {
 $("paste-replace").addEventListener("click", () => pasteInto(true));
 $("paste-add").addEventListener("click", () => pasteInto(false));
 window.addEventListener("beforeunload", () => {
+  sendSettings();
   if (dirty) saveNow();
 });
 new ResizeObserver(() => {
@@ -2660,7 +2739,7 @@ new ResizeObserver(() => {
 }).observe(svg);
 
 async function init() {
-  const fonts = await getJson<FontSummary[]>("/api/fonts");
+  const { list, found, fonts } = await getJson<{ list: string; found: boolean; fonts: FontSummary[] }>("/api/fonts");
   $("fonts").innerHTML = fonts
     .filter((f) => f.weights.length)
     .map(
@@ -2671,7 +2750,12 @@ async function init() {
   const [id, w, k] = decodeURIComponent(location.hash.slice(1)).split("/");
   const start = fonts.find((f) => f.id === id && f.weights.length) ?? fonts.find((f) => f.weights.length);
   if (start) await selectFont(start.id, w, k);
-  else setStatus("No font files found: check fonts.json");
+  else
+    setStatus(
+      found
+        ? `No font file was found for any font listed in ${list}`
+        : `No list of fonts yet: copy fonts.example.json to ${list} and put your font's folder in it`,
+    );
 }
 
 init().catch((e: Error) => {

@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { fonts, placesFromEnv, tilde } from "../server/fonts.ts";
+import { readGlyphs, storeOf } from "../server/store.ts";
 import { confirmedGlyphs, type EditFile, unconfirmedWeights } from "../src/model.ts";
 
 const [font, flag] = process.argv.slice(2);
@@ -8,16 +8,15 @@ if (!font || !/^[a-z0-9-]+$/.test(font) || (flag && flag !== "--json")) {
   process.exit(1);
 }
 
-const dir = join(process.env.MOJI_EDITS_DIR ?? join(import.meta.dirname, "..", "edits"), font);
-const files = existsSync(dir)
-  ? readdirSync(dir)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as EditFile)
-  : [];
-const listed = JSON.parse(readFileSync(join(import.meta.dirname, "..", "fonts.json"), "utf8")).fonts.find(
-  (f: { id: string }) => f.id === font,
-);
-const weights: string[] = listed ? Object.keys(listed.weights) : [...new Set(files.map((f) => f.weight))];
+const places = placesFromEnv();
+const listed = fonts(places).find((f) => f.id === font);
+if (!listed) {
+  console.error(`No font "${font}" is listed in ${tilde(places.list)}.`);
+  process.exit(1);
+}
+const dir = tilde(storeOf(listed, places).glyphs);
+const files = Object.values(readGlyphs(listed, places)) as EditFile[];
+const weights = Object.keys(listed.weights);
 const list = confirmedGlyphs(files).map((g) => ({
   ...g,
   otherWeights: unconfirmedWeights(

@@ -15,6 +15,7 @@
     "start": "node server/server.ts 9375",
     "export": "node server/export.ts",
     "confirmed": "node scripts/confirmed.ts",
+    "move": "node scripts/move-to-font-folder.ts",
     "lint": "biome check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

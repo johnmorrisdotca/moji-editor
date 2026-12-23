@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { join, relative } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { tilde } from "../server/fonts.ts";
 import {
   angleBetween,
   angleGap,
@@ -16,10 +17,11 @@ import {
   transformContours,
 } from "../src/geometry.ts";
 import { boldFit, docBounds, docFromEdit, docFromGlyph, type GlyphData } from "../src/model.ts";
+import { AMP, DATA, EDITS, ENV, FIXTURE, folder, resetFixture, root } from "./fixture.ts";
 
-const EDITS = "test-results/edits";
+/** Where the lines font's saved glyphs are kept: in the moji-editor folder of its own repository. */
+const KEPT = join(folder("sample-lines"), "glyphs");
 const SHOTS = process.env.MOJI_SHOTS ?? "test-results/shots";
-const AMP = "M707 653 L202 278 C76 182 155 49 307 49 Q450 49 450 219 M203 284 C-37 341 8 650 270 650 Q524 650 652 330";
 
 async function client(page: Page, x: number, y: number) {
   return page.evaluate(
@@ -64,16 +66,27 @@ async function ghostLine(page: Page, nth: number) {
   return { x: (a.x + b.x) / 2 + ghost.dx, y: (a.y + b.y) / 2, angle: lineAngle(a, b), a, b };
 }
 
+/** Every file under a folder with what is in it, to see that nothing there changed. */
+const files = (dir: string): Record<string, string> =>
+  existsSync(dir)
+    ? Object.fromEntries(
+        readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((e) => !e.isDirectory())
+          .map((e) => [relative(dir, join(e.parentPath, e.name)), readFileSync(join(e.parentPath, e.name)).toString("base64")])
+          .sort(([a], [b]) => (a as string).localeCompare(b as string)),
+      )
+    : {};
+
 const path = (page: Page, i = 0) => page.locator(`[data-k="d:${i}"]`).inputValue();
 const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, name) });
 
 async function openAmpersand(page: Page) {
-  await page.goto("/#asanova/Regular/0041");
+  await page.goto("/#sample-lines/Regular/0041");
   await expect(page.locator("#glyph-title")).toContainText("U+0041");
-  await page.getByRole("button", { name: "Asanova" }).click();
+  await page.getByRole("button", { name: "Sample Lines" }).click();
   await page.locator('#grid .cell[title="U+0026"]').click();
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
-  await expect(page.locator("#glyph-title")).toContainText("Asanova Regular");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Regular");
 }
 
 test.beforeAll(() => {
@@ -81,7 +94,7 @@ test.beforeAll(() => {
 });
 
 test.beforeEach(() => {
-  rmSync(EDITS, { recursive: true, force: true });
+  resetFixture();
 });
 
 test("edit the ampersand, save, reload, then open another font's outline", async ({ page }) => {
@@ -91,7 +104,7 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   expect(await path(page)).toBe(AMP);
   await expect(page.locator("#canvas > path.ink")).toHaveCount(1);
   await expect(page.locator("#canvas g.ghost")).toHaveCount(3);
-  await shot(page, "01-asanova-ampersand.png");
+  await shot(page, "01-ampersand.png");
 
   await dragOn(page, [707, 653], [720, 640]);
   expect(await path(page)).toMatch(/^M720 640 L202 278 /);
@@ -113,7 +126,7 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   const edited = await path(page);
 
   await page.locator("#weights").getByRole("button", { name: "Bold" }).click();
-  await expect(page.locator("#glyph-title")).toContainText("Asanova Bold");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Bold");
   expect(await path(page)).toBe(edited);
   await expect(page.locator('[data-k="w:0"]')).toHaveValue("130");
   await shot(page, "05-bold.png");
@@ -121,7 +134,7 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   await expect(page.locator("#status")).toContainText("Saved");
   await shot(page, "06-saved.png");
   for (const w of ["Regular", "Bold"]) {
-    const file = join(EDITS, "asanova", `0026-${w}.json`);
+    const file = join(KEPT, `0026-${w}.json`);
     expect(existsSync(file)).toBe(true);
     const saved = JSON.parse(readFileSync(file, "utf8"));
     expect(saved.strokes[0].d).toBe(edited);
@@ -131,15 +144,15 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   }
 
   await page.reload();
-  await expect(page.locator("#glyph-title")).toContainText("Asanova Bold");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Bold");
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
   expect(await path(page)).toBe(edited);
   await expect(page.locator("#status")).toContainText("Edited");
   await expect(page.locator('#grid .cell[title="U+0026"]')).toHaveClass(/edited/);
   await shot(page, "07-reloaded-edit-restored.png");
 
-  await page.getByRole("button", { name: "Michroma JP" }).click();
-  await expect(page.locator("#glyph-title")).toContainText("Michroma JP Regular");
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#glyph-title")).toContainText("Sample Outline Regular");
   await page.locator('#grid .cell[title="U+0052"]').click();
   await expect(page.locator("#glyph-title")).toContainText("U+0052");
   await expect(page.locator("#strokes-title")).toHaveText("Outline");
@@ -149,8 +162,8 @@ test("edit the ampersand, save, reload, then open another font's outline", async
   await dragOn(page, [start.x, start.y], [start.x + 60, start.y - 40]);
   expect(await path(page)).toMatch(new RegExp(`^M${start.x + 60} ${start.y - 40} `));
   await expect(page.locator("#status")).toContainText("Saved");
-  expect(JSON.parse(readFileSync(join(EDITS, "michroma-jp", "0052-Regular.json"), "utf8")).mode).toBe("outline");
-  await shot(page, "08-michroma-outline.png");
+  expect(JSON.parse(readFileSync(join(folder("sample-outline"), "glyphs", "0052-Regular.json"), "utf8")).mode).toBe("outline");
+  await shot(page, "08-outline.png");
   expect(errors).toEqual([]);
 });
 
@@ -222,7 +235,7 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
   expect(await path(page, 1)).toBe("M100 100 H300 V300");
 
   await expect(page.locator("#status")).toContainText("Saved");
-  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8"));
   expect(saved.strokes).toHaveLength(2);
   expect(saved.strokes[0]).toMatchObject({ width: 150, weight: 150, trim: [-50, 700] });
   expect(saved.strokes[1].d).toBe("M100 100 H300 V300");
@@ -231,7 +244,7 @@ test("undo, nudge, add and delete points, paste and copy a path, take an angle f
   await page.getByRole("button", { name: "Revert glyph" }).click();
   await expect(page.locator('[data-k="d:1"]')).toHaveCount(0);
   expect(await path(page)).toBe(AMP);
-  expect(existsSync(join(EDITS, "asanova", "0026-Regular.json"))).toBe(false);
+  expect(existsSync(join(KEPT, "0026-Regular.json"))).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -265,7 +278,7 @@ test("line up two selected points, handles and all, in one undo step", async ({ 
   const [a, b] = parsePath(await path(page));
   expect(a?.nodes[1]?.y).toBe(b?.nodes[0]?.y);
   await expect(page.locator("#status")).toContainText("Saved");
-  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Bold.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(KEPT, "0026-Bold.json"), "utf8"));
   expect(saved.strokes[0].d).toContain("L202 281 C76 185");
 
   await page.getByRole("button", { name: "Undo" }).click();
@@ -358,7 +371,7 @@ test("a locked point keeps its place while its handles and its neighbours move",
 
   await expect(page.locator("#status")).toContainText("Saved");
   for (const w of ["Regular", "Bold"]) {
-    const saved = JSON.parse(readFileSync(join(EDITS, "asanova", `0026-${w}.json`), "utf8"));
+    const saved = JSON.parse(readFileSync(join(KEPT, `0026-${w}.json`), "utf8"));
     expect(saved.strokes[0].locked).toEqual([[0, 1]]);
     expect(saved.strokes[0].d).toBe(await path(page));
   }
@@ -389,7 +402,7 @@ test("a locked point keeps its place while its handles and its neighbours move",
   expect(Number.isInteger(kept.y)).toBe(true);
   expect(Math.abs(kept.y - 270)).toBeLessThan(6);
   await expect(page.locator("#status")).toContainText("Saved");
-  expect("locked" in JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8")).strokes[0]).toBe(false);
+  expect("locked" in JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8")).strokes[0]).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -409,7 +422,7 @@ for (const width of [1600, 1200]) {
     await expect(page.locator("#status")).toHaveText(/Saving|Saved/);
     expect(await boxes()).toEqual(before);
     await expect(page.locator("#status")).toContainText("Saved");
-    await expect(page.locator("#status")).toHaveAttribute("title", /edits\/asanova\/0026-Regular\.json$/);
+    await expect(page.locator("#status")).toHaveAttribute("title", /sample-lines\/moji-editor\/glyphs\/0026-Regular\.json$/);
     expect(await boxes()).toEqual(before);
     await expect(page.locator('#grid .cell[title="U+0026"]')).toHaveClass(/edited/);
 
@@ -419,19 +432,19 @@ for (const width of [1600, 1200]) {
     await expect(page.locator("#sel")).toContainText("Handle out");
     expect(await boxes()).toEqual(before);
 
-    await page.locator("#preview-text").fill("SALT & PEPPER & SALT & PEPPER & SALT & PEPPER & SALT & PEPPER & SALT");
+    await page.locator("#preview-text").fill("HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG & HAM & EGG");
     expect(await boxes()).toEqual(before);
 
     await page.reload();
     await expect(page.locator("#status")).toContainText("Edited");
     expect(await boxes()).toEqual(before);
 
-    await page.route("**/api/edits/asanova/*", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+    await page.route("**/api/edits/sample-lines/*", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("ArrowRight");
     await expect(page.locator("#status")).toContainText("Could not save");
     expect(await boxes()).toEqual(before);
-    await page.unroute("**/api/edits/asanova/*");
+    await page.unroute("**/api/edits/sample-lines/*");
 
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Revert glyph" }).click();
@@ -496,16 +509,15 @@ test("every character opens in the font's one view, and a view set by hand is ke
   await expect(page.locator("#glyph-title")).toContainText("U+30A2");
   expect(still(await look()), "by hand after a reload").toEqual(still(byHand));
   await page.evaluate(() => {
-    localStorage.setItem("fude-view-asanova", localStorage.getItem("moji-view-asanova") as string);
-    localStorage.removeItem("moji-view-asanova");
+    localStorage.setItem("fude-view-sample-lines", localStorage.getItem("moji-view-sample-lines") as string);
+    localStorage.removeItem("moji-view-sample-lines");
   });
   await page.reload();
   await expect(page.locator("#glyph-title")).toContainText("U+30A2");
   expect(still(await look()), "a view kept under the tool's first name").toEqual(still(byHand));
-  expect(await page.evaluate(() => [localStorage.getItem("fude-view-asanova"), typeof localStorage.getItem("moji-view-asanova")])).toEqual([
-    null,
-    "string",
-  ]);
+  expect(
+    await page.evaluate(() => [localStorage.getItem("fude-view-sample-lines"), typeof localStorage.getItem("moji-view-sample-lines")]),
+  ).toEqual([null, "string"]);
   await page.getByRole("button", { name: "Fit 0" }).click();
   expect(still(await look())).toEqual(still(shared));
   await open("0057", "Regular");
@@ -527,7 +539,7 @@ test("every character opens in the font's one view, and a view set by hand is ke
   expect(still(await look())).toEqual(narrow);
   await shot(page, "18-shared-view-W-bold-1200px.png");
 
-  for (const name of ["Michroma JP", "Kamon Crests"]) {
+  for (const name of ["Sample Outline", "Sample Marks"]) {
     await page.getByRole("button", { name }).click();
     await expect(page.locator("#glyph-title")).toContainText(name);
     const cells = page.locator("#grid .cell");
@@ -553,7 +565,7 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   const rows = page.locator("#versions .ver");
   const pick = (name: string | RegExp) => rows.filter({ hasText: name }).click();
   const act = (name: string | RegExp) => page.locator("#versions").getByRole("button", { name, exact: true }).click();
-  const saved = (w = "Regular") => JSON.parse(readFileSync(join(EDITS, "asanova", `0026-${w}.json`), "utf8"));
+  const saved = (w = "Regular") => JSON.parse(readFileSync(join(KEPT, `0026-${w}.json`), "utf8"));
   const A = AMP.replace("M707 653", "M720 640");
   const B = AMP.replace("M707 653", "M690 660");
 
@@ -668,7 +680,7 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   await page.keyboard.press("ArrowUp");
   await expect(status).toContainText("Saved");
   await expect(title).toContainText("draft");
-  expect("tags" in JSON.parse(readFileSync(join(EDITS, "asanova", "0032-Regular.json"), "utf8"))).toBe(false);
+  expect("tags" in JSON.parse(readFileSync(join(KEPT, "0032-Regular.json"), "utf8"))).toBe(false);
   await page.keyboard.press("Escape");
   await shot(page, "19-versions-draft-and-confirmed.png");
   await page.locator("#filters").getByRole("button", { name: "Confirmed" }).click();
@@ -679,8 +691,8 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   await expect(page.locator("#grid .cell:not(.edited)")).toHaveCount(0);
   await page.locator("#filters").getByRole("button", { name: "All" }).click();
 
-  const env = { ...process.env, MOJI_EDITS_DIR: EDITS };
-  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "asanova", "--json"], { env, encoding: "utf8" }));
+  const env = { ...process.env, ...ENV };
+  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "sample-lines", "--json"], { env, encoding: "utf8" }));
   expect(list.map((g: { codepoint: string; weight: string; tag: string }) => [g.codepoint, g.weight, g.tag])).toEqual([
     ["0026", "Regular", "v1"],
     ["0026", "Bold", "v1"],
@@ -688,17 +700,17 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   expect(list[0].strokes[0].d).toBe(saved().strokes[0].d);
   expect(list[0].strokes[0].d).toMatch(/^M690 660 .* 450 230 M203 284/);
   expect(list[0].original[0].d).toBe(AMP);
-  const text = execFileSync("node", ["scripts/confirmed.ts", "asanova"], { env, encoding: "utf8" });
+  const text = execFileSync("node", ["scripts/confirmed.ts", "sample-lines"], { env, encoding: "utf8" });
   expect(text).toContain('&  U+0026  Regular  confirmed "v1"');
   expect(text).toContain(`    was  ${AMP}`);
-  expect(execFileSync("node", ["scripts/confirmed.ts", "michroma-jp"], { env, encoding: "utf8" })).toContain("No confirmed glyphs");
+  expect(execFileSync("node", ["scripts/confirmed.ts", "sample-outline"], { env, encoding: "utf8" })).toContain("No confirmed glyphs");
 
   await cell.click();
   await expect(title).toContainText("U+0026");
   const moved = page.locator("#versions .moved");
   await expect(moved).toHaveCount(0);
   const older = { ...saved(), original: [{ d: "M700 650 L202 278", width: 105 }] };
-  expect((await page.request.put("/api/edits/asanova/0026-Regular", { data: older })).ok()).toBe(true);
+  expect((await page.request.put("/api/edits/sample-lines/0026-Regular", { data: older })).ok()).toBe(true);
   await page.reload();
   await expect(title).toContainText("confirmed “v1”");
   await expect(moved).toHaveText("The font's drawing changed after this draft began.");
@@ -1071,7 +1083,7 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   await expect(ghosts).toHaveText(["Q", "8", "P"]);
   await expect(page.locator("#canvas .pt.sel")).toHaveCount(0);
   await expect(page.locator("#canvas .hover")).toHaveCount(0);
-  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0050-Regular.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(KEPT, "0050-Regular.json"), "utf8"));
   expect(saved.strokes[0].d).toBe(edited);
   expect(await page.locator("#canvas g.ghost").nth(2).locator("path.cl").first().getAttribute("d")).toBe(edited);
   expect(await width()).toBe(zoomed);
@@ -1105,7 +1117,7 @@ test("step through a glyph and its ghosts with [ and ], by button and by double-
   };
   const unchanged = async (code: string) => {
     await expect(title).toContainText(`U+${code}`);
-    await expect(title).toContainText("Asanova Regular");
+    await expect(title).toContainText("Sample Lines Regular");
     await expect(page.locator("#tool-select")).toHaveClass(/on/);
     await expect(page.locator("#view-fill")).toHaveClass(/on/);
     await expect(page.locator("#view-snap")).toHaveClass(/on/);
@@ -1264,7 +1276,8 @@ test("guides: out of a ruler or by value, moved, locked, snapped to, lined up wi
       );
   const list = page.locator("#guide-list button");
   const status = page.locator("#status");
-  await expect(page.locator("#right")).toContainText("kept in this browser for now");
+  const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "guides.json"), "utf8"));
+  expect(existsSync(join(folder("sample-lines"), "guides.json"))).toBe(false);
   await expect(page.locator("#guide-align")).toBeDisabled();
   expect(await lines()).toEqual([]);
 
@@ -1388,6 +1401,18 @@ test("guides: out of a ruler or by value, moved, locked, snapped to, lined up wi
   await page.locator('#grid .cell[title="U+0026"]').click();
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
   expect(await lines()).toEqual(["y 164", "y 120", "x 450"]);
+  await expect
+    .poll(() =>
+      kept().guides.map((g: { axis: string; at: number; locked: boolean; glyph: string | null }) => [g.axis, g.at, g.locked, g.glyph]),
+    )
+    .toEqual([
+      ["y", 164, true, null],
+      ["y", 120, false, "0026"],
+      ["x", 450, false, null],
+    ]);
+  expect(kept().format).toBe("moji-editor/guides/1");
+  expect(readFileSync(join(folder("sample-lines"), "guides.json"), "utf8").match(/^ {4}\{"id":.*\}/gm)).toHaveLength(3);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("guides")))).toEqual([]);
 
   await page.reload();
   await expect(page.locator("#glyph-title")).toContainText("U+0026");
@@ -1407,7 +1432,7 @@ test("guides: out of a ruler or by value, moved, locked, snapped to, lined up wi
 test("a ghost drawn behind sits by a stated rule, the same whichever glyph of the set is being edited", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/#asanova/Regular/0047");
+  await page.goto("/#sample-lines/Regular/0047");
   const title = page.locator("#glyph-title");
   await expect(title).toContainText("U+0047");
   await page.locator("#ghosts").fill("8");
@@ -1416,7 +1441,7 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
   await expect(align).toHaveText(["Left", "Centre", "Right"]);
   await expect(page.locator("#ghost-align button:disabled")).toHaveCount(3);
   const glyphs = await page.evaluate(async () => {
-    const f = await (await fetch("/api/fonts/asanova")).json();
+    const f = await (await fetch("/api/fonts/sample-lines")).json();
     return { G: f.glyphs.Regular["0047"], 8: f.glyphs.Regular["0038"] };
   });
   type Across = { x0: number; x1: number };
@@ -1480,25 +1505,28 @@ test("a ghost drawn behind sits by a stated rule, the same whichever glyph of th
   await page.mouse.move(over.x, over.y);
   await expect(page.locator("#m-hov")).toContainText(`8 · point · ${eight.x}, ${eight.y} · shown shifted by ${shift}`);
 
+  await expect.poll(() => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8")).ghostInk).toBe("right");
+  expect(JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8")).references).toBe("8");
   await page.reload();
   await expect(title).toContainText("U+0047");
   await expect(page.locator("#ghost-align button.on")).toHaveText("Right");
+  await expect(page.locator("#ghosts")).toHaveValue("8");
   expect(errors).toEqual([]);
 });
 
 test("the other weight: shown over or beside, said when the two are out of step, and confirmed together or alone", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/#asanova/Regular/0045");
+  await page.goto("/#sample-lines/Regular/0045");
   const title = page.locator("#glyph-title");
   const status = page.locator("#status");
   const line = page.locator("#versions .wline").first();
   const where = page.locator("#versions .wline.where");
   const ask = page.locator("#ask");
   const cell = (cp: string) => page.locator(`#grid .cell[title="U+${cp}"]`);
-  const file = (cp: string, w: string) => JSON.parse(readFileSync(join(EDITS, "asanova", `${cp}-${w}.json`), "utf8"));
+  const file = (cp: string, w: string) => JSON.parse(readFileSync(join(KEPT, `${cp}-${w}.json`), "utf8"));
   const glyphs = await page.evaluate(async () => {
-    const f = await (await fetch("/api/fonts/asanova")).json();
+    const f = await (await fetch("/api/fonts/sample-lines")).json();
     return { E: [f.glyphs.Regular["0045"], f.glyphs.Bold["0045"]], P: [f.glyphs.Regular["0050"], f.glyphs.Bold["0050"]] };
   });
   const [regularE, boldE] = glyphs.E as [GlyphData, GlyphData];
@@ -1513,13 +1541,13 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await expect(page.locator("#versions").getByRole("button", { name: "Copy these lines to Bold" })).toBeDisabled();
   await expect(page.locator("#filters").getByRole("button", { name: "Differ" })).toBeVisible();
 
-  await dragOn(page, [535, 350], [500, 350]);
+  await dragOn(page, [470, 350], [430, 350]);
   await expect(status).toContainText("Saved");
-  expect(await path(page)).toContain("M79 350 H500");
-  expect(existsSync(join(EDITS, "asanova", "0045-Bold.json"))).toBe(false);
+  expect(await path(page)).toContain("M70 350 H430");
+  expect(existsSync(join(KEPT, "0045-Bold.json"))).toBe(false);
   await expect(title).toContainText("weights differ");
   await expect(line).toHaveText("Regular changed, Bold has no draft.");
-  await expect(where).toHaveText("line 1, point 8 is 35 away (-35 across, 0 down)");
+  await expect(where).toHaveText("line 1, point 6 is 40 away (-40 across, 0 down)");
   for (const row of [line, where]) expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await expect(line).toHaveClass(/apart/);
   await expect(cell("0045")).toHaveClass(/differ/);
@@ -1549,8 +1577,8 @@ test("the other weight: shown over or beside, said when the two are out of step,
   expect(Math.abs((ink[1]?.x0 as number) + over.dx - (ink[0]?.x0 as number))).toBeLessThan(0.5);
   expect(over.dx).toBeGreaterThan(20);
   const bar = parsePath(over.d as string)[1]?.nodes as { x: number; y: number }[];
-  expect(bar[1]?.x).toBe(535);
-  const at = await client(page, 520 + over.dx, bar[1]?.y as number);
+  expect(bar[1]?.x).toBe(470);
+  const at = await client(page, 455 + over.dx, bar[1]?.y as number);
   await page.mouse.move(at.x, at.y);
   await expect(page.locator("#m-hov div").first()).toContainText("E Bold · line");
   await expect(page.locator("#m-hov div").nth(1)).toContainText(`width ${widths[1]} · shown shifted by ${over.dx}`);
@@ -1565,11 +1593,11 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await expect(title).toContainText("U+0045");
   await expect(page.locator("#other button.on")).toHaveText("Beside");
   await page.keyboard.press("w");
-  await expect(title).toContainText("Asanova Bold");
+  await expect(title).toContainText("Sample Lines Bold");
   await expect(page.locator("#canvas text.ow")).toContainText("Regular · advance");
   await expect(line).toContainText("Regular changed, Bold did not");
   await page.keyboard.press("w");
-  await expect(title).toContainText("Asanova Regular");
+  await expect(title).toContainText("Sample Lines Regular");
   await page.locator("#other button.on").click();
   await expect(page.locator("#canvas g.other")).toHaveCount(0);
 
@@ -1580,7 +1608,7 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await expect(page.locator("#ask-buttons button")).toHaveText(["Both", "Regular only", "Cancel"]);
   await shot(page, "29-confirm-one-weight-or-both.png");
   await page.keyboard.press("w");
-  await expect(title).toContainText("Asanova Regular");
+  await expect(title).toContainText("Sample Lines Regular");
   await page.keyboard.press("Escape");
   await expect(ask).toBeHidden();
   expect(file("0045", "Regular").chosen).toBeUndefined();
@@ -1592,7 +1620,7 @@ test("the other weight: shown over or beside, said when the two are out of step,
     expect(f.chosen).toBe("v1");
     expect(f.tags).toHaveLength(1);
     expect(f.tags[0].strokes[0].d).toBe(both[0].tags[0].strokes[0].d);
-    expect(f.strokes[0].d).toContain("M79 350 H500");
+    expect(f.strokes[0].d).toContain("M70 350 H430");
   }
   expect(both.map((f) => f.tags[0].strokes[0].width)).toEqual(widths);
   expect(both[1].original[0].d).toBe(boldE.strokes?.[0]?.d);
@@ -1605,7 +1633,7 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await cell("0046").click();
   await expect(title).toContainText("U+0046");
   await page.locator("#linked").uncheck();
-  await dragOn(page, [541, 362], [520, 362]);
+  await dragOn(page, [420, 350], [390, 350]);
   await expect(status).toContainText("Saved");
   await page.locator('[data-k="tag-name"]').fill("short bar");
   await page.locator("#versions").getByRole("button", { name: "Tag and confirm", exact: true }).click();
@@ -1613,19 +1641,19 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await page.locator("#ask-buttons").getByRole("button", { name: "Regular only" }).click();
   await expect(status).toContainText("Tagged “short bar” and confirmed");
   expect(file("0046", "Regular").chosen).toBe("short bar");
-  expect(existsSync(join(EDITS, "asanova", "0046-Bold.json"))).toBe(false);
+  expect(existsSync(join(KEPT, "0046-Bold.json"))).toBe(false);
   await expect(cell("0046")).toHaveClass(/confirmed/);
   await expect(cell("0046")).toHaveClass(/half/);
   await expect(cell("0046")).toHaveClass(/differ/);
   await shot(page, "30-weights-differ-and-half-confirmed.png");
 
-  const env = { ...process.env, MOJI_EDITS_DIR: EDITS };
-  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "asanova", "--json"], { env, encoding: "utf8" }));
+  const env = { ...process.env, ...ENV };
+  const list = JSON.parse(execFileSync("node", ["scripts/confirmed.ts", "sample-lines", "--json"], { env, encoding: "utf8" }));
   const of = (cp: string, w: string) => list.find((g: { codepoint: string; weight: string }) => g.codepoint === cp && g.weight === w);
   expect(of("0045", "Regular").otherWeights).toEqual([]);
   expect(of("0045", "Bold").otherWeights).toEqual([]);
   expect(of("0046", "Regular").otherWeights).toEqual([{ weight: "Bold", draft: "none" }]);
-  const text = execFileSync("node", ["scripts/confirmed.ts", "asanova"], { env, encoding: "utf8" });
+  const text = execFileSync("node", ["scripts/confirmed.ts", "sample-lines"], { env, encoding: "utf8" });
   expect(text.match(/not confirmed/g)).toHaveLength(1);
   expect(text.slice(text.indexOf("F  U+0046"))).toContain("  Bold: not confirmed (draft: none)");
 
@@ -1662,10 +1690,10 @@ test("the other weight: shown over or beside, said when the two are out of step,
 test("a Bold glyph is drawn as the build makes it: on Regular's heights, with points where the pointer puts them", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/#asanova/Bold/0047");
+  await page.goto("/#sample-lines/Bold/0047");
   const title = page.locator("#glyph-title");
   await expect(title).toContainText("U+0047");
-  await expect(title).toContainText("Asanova Bold");
+  await expect(title).toContainText("Sample Lines Bold");
   const fitOnPage = async () => {
     const t = await page.locator("#canvas > g:not(.ghost):has(> path.ink)").getAttribute("transform");
     const m = (t ?? "").match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) as number[];
@@ -1680,7 +1708,7 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
     });
   };
   const glyphs = await page.evaluate(async () => {
-    const f = await (await fetch("/api/fonts/asanova")).json();
+    const f = await (await fetch("/api/fonts/sample-lines")).json();
     return { Regular: f.glyphs.Regular["0047"], Bold: f.glyphs.Bold["0047"] };
   });
   const [regular, bold] = [docFromGlyph(glyphs.Regular as GlyphData), docFromGlyph(glyphs.Bold as GlyphData)];
@@ -1720,7 +1748,7 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
   expect(await landed()).toBeLessThan(1);
   await expect(page.locator("#status")).toContainText("Saved");
 
-  const files = ["Regular", "Bold"].map((w) => JSON.parse(readFileSync(join(EDITS, "asanova", `0047-${w}.json`), "utf8")));
+  const files = ["Regular", "Bold"].map((w) => JSON.parse(readFileSync(join(KEPT, `0047-${w}.json`), "utf8")));
   expect(files[1].strokes[0].d).toBe(await path(page));
   expect(files[1].strokes[0].d).not.toBe(stored);
   const before = parsePath(stored).flatMap((c) => c.nodes);
@@ -1747,7 +1775,7 @@ test("a Bold glyph is drawn as the build makes it: on Regular's heights, with po
   await page.getByRole("button", { name: "Before the height fit" }).click();
   await expect(page.locator("#canvas > path.ink")).toHaveCount(0);
   await page.keyboard.press("w");
-  await expect(title).toContainText("Asanova Regular");
+  await expect(title).toContainText("Sample Lines Regular");
   await expect(page.locator("#canvas > path.ink")).not.toHaveCount(0);
   near(await centre(), parsePath(files[0].strokes[0].d));
   expect(errors).toEqual([]);
@@ -1789,7 +1817,7 @@ test("hold the key and both handles of a smooth point take one length; the point
   await page.locator('[data-k="out-l"]').press("Enter");
   expect(await lengths()).toEqual(["120", "120"]);
   await expect(page.locator("#status")).toContainText("Saved");
-  const saved = JSON.parse(readFileSync(join(EDITS, "asanova", "0026-Regular.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8"));
   expect(saved.strokes[0].even).toEqual([[0, 2]]);
 
   await page.reload();
@@ -1803,4 +1831,332 @@ test("hold the key and both handles of a smooth point take one length; the point
   await expect(page.getByRole("button", { name: "Even handles" })).toBeDisabled();
   await expect(keep).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test("the page says where a font's work is kept, and a font with no folder gets one on its first save", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openAmpersand(page);
+  const kept = page.locator("#kept");
+  const title = page.locator("#glyph-title");
+  const status = page.locator("#status");
+  const box = await page.locator("#canvas").boundingBox();
+  await expect(kept).toContainText(`Kept in the font's own folder: ${tilde(folder("sample-lines"))}`);
+  await expect(kept).toContainText("Centre lines from the file moji-editor/centre-lines.json in the font's folder.");
+  await expect(kept).toContainText("Licence: MIT, made for this editor's tests");
+  await expect(kept.locator(".warn")).toHaveCount(0);
+  const list = await (await page.request.get("/api/fonts")).json();
+  expect(list.found).toBe(true);
+  expect(list.list).toBe(tilde(ENV.MOJI_FONTS_LIST));
+  expect(list.fonts).toEqual([
+    { id: "sample-lines", name: "Sample Lines", weights: ["Regular", "Bold"], mode: "skeleton" },
+    { id: "sample-outline", name: "Sample Outline", weights: ["Regular"], mode: "outline" },
+    { id: "sample-marks", name: "Sample Marks", weights: ["Regular"], mode: "outline" },
+    { id: "sample-shared", name: "Sample Shared", weights: ["Regular", "Bold"], mode: "skeleton" },
+  ]);
+
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(title).toContainText("Sample Outline Regular");
+  await expect(kept).toContainText(`Will be kept in the font's own folder: ${tilde(folder("sample-outline"))} (made on the first save)`);
+  await expect(kept).toContainText("Outlines from the font file.");
+  await page.locator('#grid .cell[title="U+0052"]').click();
+  await expect(title).toContainText("U+0052");
+  await page.keyboard.press("=");
+  await page.keyboard.press("0");
+  expect(existsSync(folder("sample-outline"))).toBe(false);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(box);
+
+  const start = parsePath(await path(page))[0]?.nodes[0] as { x: number; y: number };
+  await dragOn(page, [start.x, start.y], [start.x + 60, start.y - 40]);
+  await expect(status).toContainText("Saved");
+  await expect(status).toHaveAttribute("title", /sample-outline\/moji-editor\/glyphs\/0052-Regular\.json$/);
+  await expect(kept).toContainText(`Kept in the font's own folder: ${tilde(folder("sample-outline"))}`);
+  await expect(kept).not.toContainText("made on the first save");
+  expect(Object.keys(files(folder("sample-outline")))).toEqual(["font.json", "glyphs/0052-Regular.json"]);
+  const fontJson = () => JSON.parse(readFileSync(join(folder("sample-outline"), "font.json"), "utf8"));
+  expect(fontJson()).toEqual({
+    format: "moji-editor/font/1",
+    name: "Sample Outline",
+    weights: { Regular: "fonts/SampleOutline-Regular.otf" },
+    preview: "",
+    references: "",
+  });
+  expect(readFileSync(join(folder("sample-outline"), "font.json"), "utf8")).not.toContain(FIXTURE);
+  expect(await page.locator("#canvas").boundingBox()).toEqual(box);
+
+  await page.locator("#preview-text").fill("BAR");
+  await page.locator("#ghosts").fill("AB");
+  await expect.poll(() => [fontJson().preview, fontJson().references]).toEqual(["BAR", "AB"]);
+  expect(fontJson().weights).toEqual({ Regular: "fonts/SampleOutline-Regular.otf" });
+  await page.reload();
+  await expect(title).toContainText("U+0052");
+  await expect(page.locator("#preview-text")).toHaveValue("BAR");
+  await expect(page.locator("#ghosts")).toHaveValue("AB");
+  await expect(status).toHaveAttribute("title", /^Edited · .*sample-outline\/moji-editor\/glyphs\/0052-Regular\.json$/);
+  expect(existsSync(EDITS)).toBe(false);
+  expect(existsSync(DATA)).toBe(false);
+  await shot(page, "33-kept-in-the-font-folder.png");
+  expect(errors).toEqual([]);
+});
+
+test("work kept in the editor's edits folder stays there until the font's own folder appears, then moves with no restart", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const kept = page.locator("#kept");
+  const title = page.locator("#glyph-title");
+  const status = page.locator("#status");
+  const old = join(EDITS, "sample-marks");
+  const own = folder("sample-marks");
+  const move = (...flags: string[]) =>
+    execFileSync("node", ["scripts/move-to-font-folder.ts", "sample-marks", ...flags], {
+      env: { ...process.env, ...ENV },
+      encoding: "utf8",
+    });
+  const nudge = async (cp: string, by: number) => {
+    await page.locator(`#grid .cell[title="U+${cp}"]`).click();
+    await expect(title).toContainText(`U+${cp}`);
+    const first = parsePath(await path(page))[0]?.nodes[0] as { x: number; y: number };
+    await dragOn(page, [first.x, first.y], [first.x + by, first.y - 40]);
+    await expect(status).toContainText("Saved");
+    return `M${first.x + by} ${first.y - 40} `;
+  };
+
+  await page.goto("/#sample-marks/Regular/E000");
+  await expect(title).toContainText("U+E000");
+  await expect(kept).toContainText("Will be kept in the font's own folder");
+  await nudge("E000", 60);
+  mkdirSync(old, { recursive: true });
+  renameSync(join(own, "glyphs", "E000-Regular.json"), join(old, "E000-Regular.json"));
+  rmSync(own, { recursive: true });
+
+  await page.reload();
+  await expect(title).toContainText("U+E000");
+  await expect(kept).toContainText(`Kept in this editor: ${tilde(old)}. The font's repository has no moji-editor folder yet.`);
+  await expect(status).toHaveAttribute("title", /^Edited · .*edits\/sample-marks\/E000-Regular\.json$/);
+  const second = await nudge("E001", 50);
+  await expect(status).toHaveAttribute("title", /edits\/sample-marks\/E001-Regular\.json$/);
+  await page.locator("#guide-new").fill("123");
+  await page.getByRole("button", { name: "Add level" }).click();
+  await expect.poll(() => Object.keys(files(old))).toEqual(["E000-Regular.json", "E001-Regular.json", "guides.json"]);
+  expect(existsSync(own)).toBe(false);
+
+  const before = files(old);
+  const dry = move();
+  expect(dry).toContain(`Would make ${tilde(own)}: font.json`);
+  expect(dry).toContain("2 glyph files, guides.json");
+  expect(dry).toContain("Dry run: nothing was written.");
+  expect(existsSync(own)).toBe(false);
+  expect(files(old)).toEqual(before);
+
+  const real = move("--write");
+  expect(real).toContain(`Done. The editor uses ${tilde(own)} from its next request.`);
+  expect(files(old)).toEqual(before);
+  const moved = files(own);
+  expect(Object.keys(moved)).toEqual(["font.json", "glyphs/E000-Regular.json", "glyphs/E001-Regular.json", "guides.json"]);
+  expect(moved["glyphs/E000-Regular.json"]).toBe(before["E000-Regular.json"]);
+  expect(moved["glyphs/E001-Regular.json"]).toBe(before["E001-Regular.json"]);
+  expect(moved["guides.json"]).toBe(before["guides.json"]);
+  expect(JSON.parse(readFileSync(join(own, "font.json"), "utf8"))).toEqual({
+    format: "moji-editor/font/1",
+    name: "Sample Marks",
+    weights: { Regular: "fonts/SampleMarks-Regular.otf" },
+    preview: "",
+    references: "",
+  });
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect(status).toHaveAttribute("title", /sample-marks\/moji-editor\/glyphs\/E001-Regular\.json$/);
+  await expect(kept).toContainText(`Kept in the font's own folder: ${tilde(own)}`);
+  expect(files(old)).toEqual(before);
+  expect(files(own)["glyphs/E001-Regular.json"]).not.toBe(moved["glyphs/E001-Regular.json"]);
+  expect(JSON.parse(readFileSync(join(own, "glyphs", "E001-Regular.json"), "utf8")).strokes[0].d).not.toContain(second);
+  await page.locator("#guide-new").fill("456");
+  await page.getByRole("button", { name: "Add level" }).click();
+  await expect
+    .poll(() => JSON.parse(readFileSync(join(own, "guides.json"), "utf8")).guides.map((g: { at: number }) => g.at))
+    .toEqual([123, 456]);
+  expect(files(old)).toEqual(before);
+
+  const again = move("--write");
+  expect(again).toContain("is already there, so nothing is written.");
+  expect(again).toContain("differs (the font's folder is the one in use, and is kept): E001-Regular.json");
+  expect(files(old)).toEqual(before);
+
+  await page.reload();
+  await expect(title).toContainText("U+E001");
+  await expect(kept).toContainText(`Kept in the font's own folder: ${tilde(own)}`);
+  await expect(page.locator("#guide-list button")).toHaveText(["level 123 · all glyphs", "level 456 · all glyphs"]);
+  await expect(page.locator('#grid .cell[title="U+E000"]')).toHaveClass(/edited/);
+  expect(errors).toEqual([]);
+});
+
+test("a read-only font is never written to: what is changed is kept in the editor's own copy, over the font's", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const theirs = files(root("sample-shared"));
+  const mine = join(DATA, "overlay", "sample-shared");
+  const kept = page.locator("#kept");
+  const status = page.locator("#status");
+  const list = page.locator("#guide-list button");
+  await page.goto("/#sample-shared/Regular/0026");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Shared Regular");
+  await expect(kept).toContainText(`This font is read-only here. Your changes are kept in this editor: ${tilde(mine)}`);
+  await expect(list).toHaveText(["level 200 · all glyphs · locked"]);
+  expect(await path(page)).toBe(AMP);
+  expect(existsSync(mine)).toBe(false);
+
+  await dragOn(page, [707, 653], [720, 640]);
+  await expect(status).toContainText("Saved");
+  await expect(status).toHaveAttribute("title", /data\/overlay\/sample-shared\/glyphs\/0026-Regular\.json$/);
+  await page.locator("#guide-new").fill("300");
+  await page.getByRole("button", { name: "Add level" }).click();
+  await page.locator("#preview-text").fill("HAM");
+  await expect
+    .poll(() => Object.keys(files(mine)))
+    .toEqual(["font.json", "glyphs/0026-Bold.json", "glyphs/0026-Regular.json", "guides.json"]);
+  expect(JSON.parse(readFileSync(join(mine, "font.json"), "utf8"))).toEqual({ preview: "HAM", references: "8PR", ghostInk: "left" });
+  expect(
+    JSON.parse(readFileSync(join(mine, "guides.json"), "utf8")).guides.map((g: { at: number; locked: boolean }) => [g.at, g.locked]),
+  ).toEqual([
+    [200, true],
+    [300, false],
+  ]);
+  expect(files(root("sample-shared"))).toEqual(theirs);
+  await shot(page, "34-read-only-font.png");
+
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0026");
+  expect(await path(page)).toMatch(/^M720 640 /);
+  await expect(list).toHaveText(["level 200 · all glyphs · locked", "level 300 · all glyphs"]);
+  await expect(page.locator("#preview-text")).toHaveValue("HAM");
+  await expect(kept).toContainText("This font is read-only here.");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Revert glyph" }).click();
+  await expect(page.locator('[data-k="d:0"]')).toHaveValue(AMP);
+  expect(Object.keys(files(mine))).toEqual(["font.json", "guides.json"]);
+  expect(files(root("sample-shared"))).toEqual(theirs);
+  expect(errors).toEqual([]);
+});
+
+test("only the editor's own page can change anything, and no name from the page leads out of a font's folder", async ({
+  page,
+  baseURL,
+}) => {
+  const glyph = { format: "moji-editor/1", codepoint: "0041", weight: "Regular", strokes: [] };
+  const before = files("test-results");
+  const send = (method: string, url: string, headers: Record<string, string>) =>
+    page.request.fetch(url, { method, headers, data: glyph }).then((r) => r.status());
+  for (const headers of [
+    { origin: "https://example.com" } as Record<string, string>,
+    { origin: "http://localhost:3000" },
+    { origin: "null" },
+    { "sec-fetch-site": "cross-site" },
+    { "sec-fetch-site": "same-site" },
+  ]) {
+    for (const [method, url] of [
+      ["PUT", "/api/edits/sample-lines/0041-Regular"],
+      ["DELETE", "/api/edits/sample-lines/0041-Regular"],
+      ["PUT", "/api/guides/sample-lines"],
+      ["PUT", "/api/settings/sample-lines"],
+      ["POST", "/api/fonts"],
+    ] as const)
+      expect(await send(method, url, headers), `${method} ${url} ${JSON.stringify(headers)}`).toBe(403);
+  }
+  for (const url of ["/", "/api/fonts", "/api/edits/sample-lines", "/api/fonts/sample-lines/Regular/file"])
+    expect(await send("GET", url, { host: "editor.example:9376" }), `another host name: ${url}`).toBe(403);
+
+  await page.route("https://other.example/", (r) => r.fulfill({ contentType: "text/html", body: "<title>another site</title>" }));
+  await page.goto("https://other.example/");
+  const tried = await page.evaluate(async (to) => {
+    const body = JSON.stringify({ format: "moji-editor/1", codepoint: "0041", weight: "Regular", strokes: [] });
+    const out: string[] = [];
+    for (const [method, url] of [
+      ["PUT", `${to}/api/edits/sample-lines/0041-Regular`],
+      ["POST", `${to}/api/edits/sample-lines/0041-Regular`],
+      ["PUT", `${to}/api/guides/sample-lines`],
+    ] as const)
+      out.push(
+        await fetch(url, { method, body, mode: "no-cors" }).then(
+          (r) => r.type,
+          () => "refused",
+        ),
+      );
+    out.push(
+      await fetch(`${to}/api/edits/sample-lines`).then(
+        (r) => r.type,
+        () => "refused",
+      ),
+    );
+    return out;
+  }, baseURL as string);
+  expect(tried).toHaveLength(4);
+  expect(tried).not.toContain("basic");
+  expect(tried).not.toContain("cors");
+  expect(files("test-results")).toEqual(before);
+
+  for (const url of [
+    "/api/edits/sample-lines/..%2F..%2F0041-Regular",
+    "/api/edits/sample-lines/..%2Ffont",
+    "/api/edits/sample-lines/0041-Regular%2F..%2F..%2Fx",
+    "/api/edits/sample-lines/0041-Regular.json",
+    "/api/edits/..%2Fsample-lines/0041-Regular",
+    "/api/edits/sample-lines%2F..%2F../0041-Regular",
+    "/api/guides/..",
+    "/api/settings/%2E%2E",
+  ])
+    expect(await send("PUT", url, {}), url).toBe(404);
+  for (const url of [
+    "/src/..%2Fpackage.json",
+    "/src/%2E%2E/package.json",
+    "/src/../package.json",
+    "/api/fonts/sample-lines/..%2F..%2Ffonts.local.json/file",
+    "/api/fonts/sample-lines/Regular%2F..%2F..%2Fmoji-editor%2Ffont.json/file",
+  ])
+    expect(await send("GET", url, {}), url).toBe(404);
+  expect(await send("GET", "/api/fonts/%E0%A4%A", {})).toBe(400);
+  expect(files("test-results")).toEqual(before);
+
+  expect(await send("PUT", "/api/edits/sample-lines/0041-Regular", {})).toBe(200);
+  expect(await send("PUT", "/api/edits/sample-lines/0041-Regular", { origin: baseURL as string, "sec-fetch-site": "same-origin" })).toBe(
+    200,
+  );
+  expect(Object.keys(files(KEPT))).toEqual(["0041-Regular.json"]);
+});
+
+test("with no list of fonts the page says where to put one, and guides kept in the browser by an earlier version move to the font", async ({
+  page,
+}) => {
+  await page.goto("/#sample-marks/Regular/E000");
+  await expect(page.locator("#glyph-title")).toContainText("U+E000");
+  await expect(page.locator("#guide-list button")).toHaveCount(0);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "moji-guides-sample-marks",
+      JSON.stringify({
+        guides: [
+          { id: "g1", axis: "y", at: 222, locked: true, glyph: null },
+          { id: "bad id", axis: "q", at: 1 },
+        ],
+      }),
+    ),
+  );
+  expect(existsSync(folder("sample-marks"))).toBe(false);
+  await page.reload();
+  await expect(page.locator("#guide-list button")).toHaveText(["level 222 · all glyphs · locked"]);
+  expect(JSON.parse(readFileSync(join(folder("sample-marks"), "guides.json"), "utf8")).guides).toEqual([
+    { id: "g1", axis: "y", at: 222, label: "", locked: true, glyph: null },
+  ]);
+  expect(await page.evaluate(() => localStorage.getItem("moji-guides-sample-marks"))).toBeNull();
+  await page.reload();
+  await expect(page.locator("#guide-list button")).toHaveText(["level 222 · all glyphs · locked"]);
+
+  await page.route("**/api/fonts", (r) => r.fulfill({ json: { list: "~/moji-editor/fonts.local.json", found: false, fonts: [] } }));
+  await page.goto("/");
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText(
+    "No list of fonts yet: copy fonts.example.json to ~/moji-editor/fonts.local.json and put your font's folder in it",
+  );
 });

@@ -1,41 +1,40 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import opentype from "opentype.js";
+import { type Font, type Places, readCentreLines, readList, resolveFont, storeOf } from "./store.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-type FontConfig = {
-  id: string;
-  name: string;
-  weights: Record<string, string>;
-  skeleton?: { script: string; python: string; env?: Record<string, string> };
-  guides?: { y: number; label: string; line?: boolean }[];
-  preview?: string;
-  ghosts?: string;
-};
+/** Where this run keeps the list of fonts, its own data and the edits of before. Each can be set from outside. */
+export function placesFromEnv(): Places {
+  const place = (set: string | undefined, own: string) => resolve(set ? set.replace(/^~(?=\/)/, homedir()) : join(ROOT, own));
+  return {
+    list: place(process.env.MOJI_FONTS_LIST, "fonts.local.json"),
+    data: place(process.env.MOJI_DATA_DIR, "data"),
+    edits: place(process.env.MOJI_EDITS_DIR, "edits"),
+  };
+}
+
+/** The fonts of the local list, read again each time, so a change to the list or to a font's folder shows at once. */
+export const fonts = (places: Places): Font[] => readList(places).map((e) => resolveFont(e, places));
 
 type Loaded = { font: opentype.Font; keyOfCp: Map<number, string>; cpOfKey: Map<string, number> };
 
-const expand = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : resolve(ROOT, p));
 const hex = (cp: number) => cp.toString(16).toUpperCase().padStart(4, "0");
 const num = (v: number) => String(Math.round(v * 100) / 100);
+/** A path as a person would write it: with ~ for the home folder. */
+export const tilde = (p: string) => (p === homedir() || p.startsWith(homedir() + sep) ? `~${p.slice(homedir().length)}` : p);
 
-export const config: FontConfig[] = JSON.parse(readFileSync(join(ROOT, "fonts.json"), "utf8")).fonts;
 const loaded = new Map<string, Loaded>();
 
-export function fontConfig(id: string): FontConfig | undefined {
-  return config.find((f) => f.id === id);
+export function fontPath(f: Font, weight: string): string | null {
+  return f.weights[weight] ?? null;
 }
 
-export function fontPath(f: FontConfig, weight: string): string | null {
-  const p = f.weights[weight];
-  return p ? expand(p) : null;
-}
-
-function load(f: FontConfig, weight: string): Loaded | null {
+function load(f: Font, weight: string): Loaded | null {
   const path = fontPath(f, weight);
   if (!path || !existsSync(path)) return null;
   const cacheKey = `${path}:${statSync(path).mtimeMs}`;
@@ -67,41 +66,83 @@ function load(f: FontConfig, weight: string): Loaded | null {
   return entry;
 }
 
-function skeletonPath(f: FontConfig): string {
-  return join(ROOT, "data", `${f.id}.skeleton.json`);
-}
+/** Where a font's adapter writes its centre lines: in the editor's own data folder, never in the font's. */
+const adapterOut = (f: Font, places: Places) => join(places.data, `${f.id}.skeleton.json`);
 
-/** Read the font script's centre lines again when the script is newer than what we hold. */
-export function refreshSkeleton(f: FontConfig, force = false): string {
-  const sk = f.skeleton;
-  if (!sk) return "no skeleton";
-  const out = skeletonPath(f);
-  const script = expand(sk.script);
+/**
+ * Run a font's adapter when its script is newer than the centre lines we hold. Only for a font whose entry in the
+ * local list allows it; a script named by a font's folder is never run on the folder's say-so.
+ */
+export function refreshSkeleton(f: Font, places: Places, force = false): string {
+  const a = f.adapter;
+  if (!a) return "";
+  if (!a.allowed) return "not run: the font list does not allow this font's script";
+  const out = adapterOut(f, places);
   const exporter = join(ROOT, "scripts", "export_asanova.py");
-  if (!existsSync(script)) return `script not found: ${script}`;
-  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(script).mtimeMs, statSync(exporter).mtimeMs);
+  if (!existsSync(a.script)) return `script not found: ${tilde(a.script)}`;
+  const fresh = existsSync(out) && statSync(out).mtimeMs > Math.max(statSync(a.script).mtimeMs, statSync(exporter).mtimeMs);
   if (fresh && !force) return "up to date";
   mkdirSync(dirname(out), { recursive: true });
-  const run = spawnSync(expand(sk.python), [exporter, script, out], {
-    env: { ...process.env, ...sk.env },
-    encoding: "utf8",
-    timeout: 120000,
-  });
+  const run = spawnSync(a.python, [exporter, a.script, out], { env: { ...process.env, ...a.env }, encoding: "utf8", timeout: 120000 });
   if (run.status !== 0) return `export failed: ${(run.stderr || run.error?.message || "").trim().split("\n").pop()}`;
   return run.stdout.trim().replaceAll("\n", "; ");
 }
 
-export function fontList() {
-  return config.map((f) => ({
-    id: f.id,
-    name: f.name,
-    weights: Object.keys(f.weights).filter((w) => existsSync(fontPath(f, w) ?? "")),
-    mode: f.skeleton && existsSync(skeletonPath(f)) ? "skeleton" : "outline",
-  }));
+const held = new Map<string, { stamp: string; lines: ReturnType<typeof readCentreLines> }>();
+
+/** A centre lines file, read again only when it has changed. */
+function linesAt(path: string) {
+  const stat = statSync(path);
+  const stamp = `${stat.mtimeMs}:${stat.size}`;
+  const hit = held.get(path);
+  if (hit?.stamp === stamp) return hit.lines;
+  const lines = readCentreLines(path);
+  held.set(path, { stamp, lines });
+  return lines;
 }
 
-export function fontDetail(f: FontConfig) {
-  const weights = Object.keys(f.weights).filter((w) => existsSync(fontPath(f, w) ?? ""));
+/**
+ * A font's centre lines. Where the person's list lets the font's script run, what the script gave is used, so a
+ * change to the script shows at once; otherwise the file the font's folder carries is read and nothing is run.
+ */
+function centreLines(f: Font, places: Places) {
+  const out = adapterOut(f, places);
+  if (f.adapter?.allowed && existsSync(out)) {
+    const lines = linesAt(out);
+    if (lines) return { lines, from: `the script ${relative(f.root, f.adapter.script)}, run by this editor` };
+  }
+  const lines = f.centreLines ? linesAt(f.centreLines) : null;
+  return lines ? { lines, from: `the file ${relative(f.root, f.centreLines as string)} in the font's folder` } : null;
+}
+
+/** Where a font's work is kept, as the page says it: which of the three places, its path, and whether it is there yet. */
+export function storeNote(f: Font, places: Places) {
+  const store = storeOf(f, places);
+  return { kind: store.kind, where: tilde(store.dir), made: existsSync(store.dir) };
+}
+
+/**
+ * Put the centre lines the font's script gave into a folder, so that someone whose editor may not run the script
+ * still gets them. The path of the script is written relative to the font's repository.
+ */
+export function centreLinesInto(f: Font, places: Places, dir: string): string | null {
+  const out = adapterOut(f, places);
+  if (!f.adapter?.allowed || !existsSync(out)) return null;
+  const lines = JSON.parse(readFileSync(out, "utf8"));
+  lines.source = relative(f.root, f.adapter.script).split(sep).join("/");
+  const file = join(dir, "centre-lines.json");
+  writeFileSync(file, `${JSON.stringify(lines)}\n`);
+  return file;
+}
+
+const weightsOf = (f: Font) => Object.keys(f.weights).filter((w) => existsSync(f.weights[w] as string));
+
+export function fontSummary(f: Font, places: Places) {
+  return { id: f.id, name: f.name, weights: weightsOf(f), mode: centreLines(f, places) ? "skeleton" : "outline" };
+}
+
+export function fontDetail(f: Font, places: Places) {
+  const weights = weightsOf(f);
   const first = load(f, weights[0] ?? "");
   if (!first) return null;
   const os2 = first.font.tables.os2 ?? {};
@@ -113,16 +154,21 @@ export function fontDetail(f: FontConfig) {
     weights,
     upm,
     baseline,
-    preview: f.preview ?? "",
-    ghosts: f.ghosts ?? "",
+    preview: f.preview,
+    ghosts: f.references,
+    ghostInk: f.ghostInk,
+    licence: f.licence,
+    store: storeNote(f, places),
+    problems: f.problems,
+    script: f.adapter ? { name: relative(f.root, f.adapter.script), allowed: f.adapter.allowed } : null,
   };
-  if (f.skeleton && existsSync(skeletonPath(f))) {
-    const data = JSON.parse(readFileSync(skeletonPath(f), "utf8"));
+  const found = centreLines(f, places);
+  if (found) {
     const keyOfName = (name: string) => (name === "space" ? "0020" : name.startsWith("uni") ? name.slice(3) : null);
     const glyphs: Record<string, Record<string, unknown>> = {};
     let chars: [number, string][] = [];
     for (const w of weights) {
-      const src = data.weights[w];
+      const src = found.lines.weights[w];
       if (!src) continue;
       glyphs[w] = {};
       for (const [name, g] of Object.entries(src.glyphs)) {
@@ -130,20 +176,21 @@ export function fontDetail(f: FontConfig) {
         if (key) (glyphs[w] as Record<string, unknown>)[key] = g;
       }
       if (!chars.length)
-        chars = Object.entries(src.cmap as Record<string, string>)
+        chars = Object.entries(src.cmap)
           .map(([cp, name]): [number, string | null] => [Number.parseInt(cp, 16), keyOfName(name)])
           .filter((c): c is [number, string] => c[1] !== null)
           .sort((a, b) => a[0] - b[0]);
     }
-    return {
-      ...base,
-      mode: "skeleton",
-      baseline: data.capHeight ?? baseline,
-      guides: f.guides ?? [],
-      chars,
-      glyphs,
-      source: data.source,
-    };
+    if (chars.length)
+      return {
+        ...base,
+        mode: "skeleton",
+        baseline: found.lines.capHeight ?? baseline,
+        guides: f.guides ?? [],
+        chars,
+        glyphs,
+        lines: found.from,
+      };
   }
   const guides = [
     { y: baseline - first.font.ascender, label: "ascender" },
@@ -152,11 +199,11 @@ export function fontDetail(f: FontConfig) {
     { y: baseline, label: "baseline" },
     { y: baseline - first.font.descender, label: "descender" },
   ];
-  return { ...base, mode: "outline", guides: f.guides ?? guides, chars: [...first.keyOfCp.entries()] };
+  return { ...base, mode: "outline", guides: f.guides ?? guides, chars: [...first.keyOfCp.entries()], lines: "" };
 }
 
 /** Outlines of glyphs in editor space: y grows downwards and the cap height is at 0. */
-export function outlines(f: FontConfig, weight: string, keys: string[], baseline: number) {
+export function outlines(f: Font, weight: string, keys: string[], baseline: number) {
   const l = load(f, weight);
   const out: Record<string, { d: string; advance: number }> = {};
   if (!l) return out;

@@ -9,7 +9,6 @@
   <body>
     <header id="bar">
       <strong class="brand">Moji Editor</strong>
-      <fieldset class="group" id="fonts" aria-label="Font"></fieldset>
       <fieldset class="group" id="weights" aria-label="Weight"></fieldset>
       <label class="check" id="link-wrap" title="When on, a change to the lines in one weight is copied to the other. Stroke widths stay separate.">
         <input type="checkbox" id="linked" /> Same lines in both weights
@@ -24,8 +23,8 @@
       </div>
       <fieldset class="group" aria-label="View">
         <button type="button" id="view-fill" title="Show the stroked shape">Shape <kbd>F</kbd></button>
-        <button type="button" id="view-built" title="Show the outline from the built font file behind the drawing">Built <kbd>B</kbd></button>
         <button type="button" id="view-snap" title="Snap to whole units (hold Option while dragging to turn it off)">Snap <kbd>S</kbd></button>
+        <button type="button" id="view-built" title="Show the outline from the built font file behind the drawing">Built <kbd>B</kbd></button>
       </fieldset>
       <fieldset class="group" aria-label="Zoom">
         <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
@@ -37,9 +36,11 @@
     </header>
     <main>
       <aside id="left">
+        <fieldset class="group" id="fonts" aria-label="Font"></fieldset>
         <input id="search" type="search" placeholder="Type a character or U+0026" aria-label="Find a character" />
         <fieldset class="group" id="filters" aria-label="Show"></fieldset>
         <div id="grid"></div>
+        <div id="kept" role="note" aria-label="Where this font's work is kept"></div>
       </aside>
       <section id="stage">
         <svg id="canvas" role="application" aria-label="Glyph canvas"></svg>
@@ -97,7 +98,7 @@
           </div>
         </section>
         <section>
-          <h2>Guides <span class="kept">kept in this browser for now</span></h2>
+          <h2>Guides</h2>
           <div class="row">
             <input id="guide-new" type="number" step="any" placeholder="at" aria-label="Where a new guide goes" />
             <div class="group">

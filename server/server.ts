@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
-import { config, fontConfig, fontDetail, fontList, fontPath, outlines, ROOT, refreshSkeleton } from "./fonts.ts";
+import { fontDetail, fontPath, fontSummary, fonts, outlines, placesFromEnv, ROOT, refreshSkeleton, storeNote, tilde } from "./fonts.ts";
+import { KEY, ownRequest, readGlyphs, readGuides, removeGlyph, storeOf, writeGlyph, writeGuides, writeSettings } from "./store.ts";
 
 const port = Number(process.argv[2]);
 if (!Number.isInteger(port) || port < 9375 || port > 9399) {
@@ -10,8 +11,7 @@ if (!Number.isInteger(port) || port < 9375 || port > 9399) {
   process.exit(1);
 }
 
-const EDITS = process.env.MOJI_EDITS_DIR ?? join(ROOT, "edits");
-const KEY = /^[0-9A-F]{4,6}-[A-Za-z0-9]+$/;
+const places = placesFromEnv();
 const TYPES: Record<string, string> = { html: "text/html", css: "text/css", ts: "text/javascript", json: "application/json" };
 const scripts = new Map<string, { mtime: number; code: string }>();
 
@@ -41,29 +41,15 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-function editsOf(id: string): Record<string, unknown> {
-  const dir = join(EDITS, id);
-  const out: Record<string, unknown> = {};
-  if (!existsSync(dir)) return out;
-  for (const name of readdirSync(dir)) {
-    const key = name.replace(/\.json$/, "");
-    if (!name.endsWith(".json") || !KEY.test(key)) continue;
-    try {
-      out[key] = JSON.parse(readFileSync(join(dir, name), "utf8"));
-    } catch {
-      console.error(`skipped unreadable edit file ${join(dir, name)}`);
-    }
-  }
-  return out;
-}
-
 async function api(req: IncomingMessage, res: ServerResponse, parts: string[], query: URLSearchParams) {
-  if (parts[0] === "fonts" && parts.length === 1) return json(res, fontList());
-  const f = fontConfig(parts[1] ?? "");
+  const all = fonts(places);
+  if (parts[0] === "fonts" && parts.length === 1)
+    return json(res, { list: tilde(places.list), found: existsSync(places.list), fonts: all.map((f) => fontSummary(f, places)) });
+  const f = all.find((x) => x.id === parts[1]);
   if (!f) return json(res, { error: "unknown font" }, 404);
   if (parts[0] === "fonts" && parts.length === 2) {
-    const refresh = f.skeleton ? refreshSkeleton(f) : "";
-    const detail = fontDetail(f);
+    const refresh = refreshSkeleton(f, places);
+    const detail = fontDetail(f, places);
     return detail ? json(res, { ...detail, refresh }) : json(res, { error: "font file not found" }, 404);
   }
   if (parts[0] === "fonts" && parts.length === 4) {
@@ -75,19 +61,20 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
       return json(res, outlines(f, parts[2] as string, keys, Number(query.get("baseline")) || 0));
     }
   }
-  if (parts[0] === "edits" && parts.length === 2 && req.method === "GET") return json(res, editsOf(f.id));
+  const store = () => storeNote(f, places);
+  if (parts[0] === "edits" && parts.length === 2 && req.method === "GET") return json(res, readGlyphs(f, places));
   if (parts[0] === "edits" && parts.length === 3 && KEY.test(parts[2] ?? "")) {
-    const file = join(EDITS, f.id, `${parts[2]}.json`);
-    if (req.method === "PUT") {
-      const body = JSON.parse(await readBody(req));
-      mkdirSync(join(EDITS, f.id), { recursive: true });
-      writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);
-      return json(res, { saved: file });
-    }
-    if (req.method === "DELETE") {
-      rmSync(file, { force: true });
-      return json(res, { removed: file });
-    }
+    if (req.method === "PUT")
+      return json(res, { saved: tilde(writeGlyph(f, places, parts[2] as string, JSON.parse(await readBody(req)))), store: store() });
+    if (req.method === "DELETE") return json(res, { removed: tilde(removeGlyph(f, places, parts[2] as string)), store: store() });
+  }
+  if (parts[0] === "guides" && parts.length === 2) {
+    if (req.method === "GET") return json(res, { guides: readGuides(f, places) });
+    if (req.method === "PUT") return json(res, { guides: writeGuides(f, places, JSON.parse(await readBody(req))), store: store() });
+  }
+  if (parts[0] === "settings" && parts.length === 2 && req.method === "PUT") {
+    writeSettings(f, places, JSON.parse(await readBody(req)));
+    return json(res, { store: store() });
   }
   return json(res, { error: "not found" }, 404);
 }
@@ -113,11 +100,22 @@ process.on("warning", (w) => {
   if (w.name !== "ExperimentalWarning") console.warn(w);
 });
 
-for (const f of config) if (f.skeleton) console.log(`${f.name} centre lines: ${refreshSkeleton(f)}`);
+for (const f of fonts(places)) {
+  const lines = refreshSkeleton(f, places);
+  console.log(`${f.name}: kept in ${tilde(storeOf(f, places).dir)}${lines ? `; centre lines: ${lines}` : ""}`);
+  for (const p of f.problems) console.log(`  ${p}`);
+}
 
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
-  const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  const changes = req.method !== "GET" && req.method !== "HEAD";
+  if (!ownRequest(req.headers, port, changes)) return send(res, 403, JSON.stringify({ error: "not from this editor's own page" }));
+  let parts: string[];
+  try {
+    parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return send(res, 400, JSON.stringify({ error: "bad address" }));
+  }
   const work = parts[0] === "api" ? api(req, res, parts.slice(1), url.searchParams) : Promise.resolve(page(res, url.pathname));
   work.catch((e: Error) => json(res, { error: e.message }, 500));
 })
@@ -126,5 +124,7 @@ createServer((req, res) => {
     console.log(`Moji Editor is already running: http://localhost:${port}`);
   })
   .listen(port, "127.0.0.1", () => {
-    console.log(`Moji Editor: http://localhost:${port}   (edits are saved in ${EDITS})`);
+    console.log(
+      `Moji Editor: http://localhost:${port}   (fonts are listed in ${tilde(places.list)}${existsSync(places.list) ? "" : ", which does not exist yet"})`,
+    );
   });

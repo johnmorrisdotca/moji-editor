@@ -13,16 +13,16 @@ pnpm install
 pnpm start        # http://localhost:9375
 ```
 
-Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to font files in the font projects beside this one; nothing is copied here). For a font with a `skeleton` entry, the server reads the font's build script when it starts and again whenever the font is opened in the page and the script is newer than what it holds, so a reload of the page shows a change to the font. The centre lines are kept in `data/` (git-ignored); `pnpm export` reads them again by hand. If the script cannot be read, the last good centre lines stay and the page says why.
+Needs Node 24 or later. The fonts it offers are listed in `fonts.local.json`, a file of your own that is not committed: copy `fonts.example.json` to that name and put the folder of your font's repository in it (see "The list of fonts" below). Nothing of a font is copied into this repository. With no list the page says so and names the file it looked for.
 
 ## Using it
 
-- **Top bar:** font, weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, the outline from the built font file, snapping), zoom.
+- **Top bar:** weight, tool (Select or Pen), undo and redo, what to show (the stroked shape, snapping, the outline from the built font file), zoom.
 - **One view for the whole font:** every character and weight opens at the same size, with the cap height and the baseline at the same height on screen, so two letters can be compared by eye. The view runs from 36% of the cap height above the cap line to 27% below the baseline: room for overshoot, cut lines, tails, commas, ordinary descending parts and the marks of voiced kana. Accents on capitals and a few deep glyphs run out of it: scroll, or zoom out. A glyph too wide for the window keeps its left edge in place and runs off to the right. A zoom or pan made by hand is kept from character to character and, for each font, across reloads; "Fit" (the 0 key) goes back to the font's view. "Fit this glyph", under More options, fills the canvas with the one glyph.
-- **Left:** every character of the font. Click one to open it. A red dot marks a draft (a saved edit with nothing confirmed), a green dot a confirmed glyph, and both together a confirmed glyph whose draft has moved on. "Draft" and "Confirmed" above the grid show only those. Type a character or `U+0026` in the box to jump.
+- **Left:** the fonts of your list, then every character of the open font. Click one to open it. A red dot marks a draft (a saved edit with nothing confirmed), a green dot a confirmed glyph, and both together a confirmed glyph whose draft has moved on. "Draft" and "Confirmed" above the grid show only those. Type a character or `U+0026` in the box to jump. The small note under the grid says where the open font's work is kept, where its centre lines come from, its licence, and anything in its folder that was ignored.
 - **Canvas:** the glyph with its guides (cap height, baseline, bar and round centre lines, left edge and advance). Drag points and handles; drag a line to move it; double-click a line to add a point, a point to switch corner and smooth. The keys are listed at the bottom of the window.
 - **Rulers:** a ruler along the top and one down the left of the canvas, inside the canvas box. They count in the same units as every readout on the page: the font's design units as the glyph is built, with y growing downwards, 0 at the cap height and the baseline at the cap height's value (700 in a font with a 700-unit cap height), so numbers above the cap height are negative; x is the glyph's own drawing x, in which the left edge line is wherever the left space puts it. Numbers fall on 1, 5, 10, 50, 100 … units, whichever keeps them readable at the present zoom, and follow zoom and pan exactly. A red mark on each ruler follows the pointer, a blue band shows the extent of the selected points, and the font's guide heights are marked in green with their values on the left ruler. "Rulers" under "More options" hides them; the choice is kept in this browser.
-- **Guides:** drag down out of the top ruler for a level guide, or out of the left ruler for an upright one; double-click a ruler to put a guide at that number (an upright one from the top ruler, a level one from the left); or type a number under "Guides" and press "Add level" or "Add upright". Drag a guide to move it, or pick it (click it, or its row in the list) and type its place in "At". Drag it back onto its ruler, press Delete with no point selected, or use "Delete guide" to remove it. "Lock guide" (or `L` with no point selected) keeps a guide from being dragged or deleted; it still snaps. With Snap on, a dragged point, handle or pen point within 5 px of a guide lands on it, and a guide wins over the whole-unit grid; the font's own guide heights snap the same way; `alt` turns all snapping off for that drag. "Align points to guide" moves the selected points onto the picked guide, or onto the nearest guide (yours or the font's) when none is picked, as one undo step; locked points stay. A guide is for every glyph of the font and both weights unless "This glyph only" is pressed. "Show" hides them all, and hidden guides do not snap. Guides are in the canvas's units, as the rulers show them; they never become part of a glyph's lines or versions. In a Bold view that is fitted to Regular's height the saved line keeps whole numbers, so a point put on a guide there can sit up to half a unit off it. For now guides are kept in this browser, per font; they move into the font's own folder with the rest of the editor's settings. Angled guides are not made yet.
+- **Guides:** drag down out of the top ruler for a level guide, or out of the left ruler for an upright one; double-click a ruler to put a guide at that number (an upright one from the top ruler, a level one from the left); or type a number under "Guides" and press "Add level" or "Add upright". Drag a guide to move it, or pick it (click it, or its row in the list) and type its place in "At". Drag it back onto its ruler, press Delete with no point selected, or use "Delete guide" to remove it. "Lock guide" (or `L` with no point selected) keeps a guide from being dragged or deleted; it still snaps. With Snap on, a dragged point, handle or pen point within 5 px of a guide lands on it, and a guide wins over the whole-unit grid; the font's own guide heights snap the same way; `alt` turns all snapping off for that drag. "Align points to guide" moves the selected points onto the picked guide, or onto the nearest guide (yours or the font's) when none is picked, as one undo step; locked points stay. A guide is for every glyph of the font and both weights unless "This glyph only" is pressed. "Show" hides them all, and hidden guides do not snap. Guides are in the canvas's units, as the rulers show them; they never become part of a glyph's lines or versions. In a Bold view that is fitted to Regular's height the saved line keeps whole numbers, so a point put on a guide there can sit up to half a unit off it. Guides are kept with the font, in `guides.json` (see "Where a font's work is kept"), so the next person who opens the font sees them. Angled guides are not made yet.
 - **Right:** type coordinates, a line's angle and length, a handle's angle and length; turn a line straight or curved; set each line's stroke width and where it is cut flat; copy a path out or paste one in. With two or more points selected, the Align buttons give them the same height (Top, Middle, Bottom) or the same X (Left, Centre, Right); their handles move with them.
 - **Pointing at a line:** move the pointer over any line or curve, in the glyph or in a ghost glyph, and it lights up in orange without being selected. Under "Selection", two rows that never change size show the selected line and the one under the pointer: which character, line or curve, angle, length, stroke width, start and end points, and for two straight lines how many degrees the one under the pointer is turned from the selected one.
 - **Even handles:** hold ⌘ (Ctrl on other systems) while dragging a handle of a smooth point and the handle on the other side takes the same length; with Shift as well, the angle stays and both lengths change together. With a point selected, "Even handles" does it once (the selected handle's length wins, or the longer one's), and "Keep handles even" makes every later drag or typed length of either handle move both. On a corner point neither does anything.
@@ -31,9 +31,9 @@ Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to
 - **Two points:** select two points (click one, shift-click the other) and the "Selected" rows show how far apart they are: straight distance, across, up/down and the angle of the line between them, with a dashed measuring line on the canvas that follows the points as they move. Type "Across" or "Down" to move the point selected last to that offset from the first (a locked point refuses). More than two points show the width and height of the box they span. With one point selected, pointing at another point, in the glyph or in a ghost glyph, shows how far it is from the selected one.
 - **Two lines, one angle:** click a line, then shift-click a second one. Both angles and lengths and the difference between them are shown, and the lines are named on the canvas by where they sit (left and right, or upper and lower). "Use left's angle", "Use right's angle" and "Average" turn them to match, each line about the end that stays (by default the end that joins another line or sits on a guide; change it per line) keeping its length; a locked point never moves, and a line locked at both ends does not turn. "Mirrored" is for two sides that lean opposite ways, as in A or V: the same then means the same lean about the upright. Curves are measured end to end. One undo step.
 - **Reference angle:** click a line of a ghost glyph (or select a line and press "Use selected"), then select a line or handle and press "Apply". Angles are as seen on screen: 0° is level, 90° is upright, always 0 to 180, and applying one never flips a line over. The orange mark sits on the piece the angle was read from, for as long as that piece is on the canvas and still has that angle; the angle itself is kept when you open another glyph.
-- **Ghost glyphs:** other glyphs of the same font shown faintly behind or beside the one being edited. Beside, each ghost stands after the glyph at its own advance, as in a line of text. Behind, a ghost is placed by its ink (the built shape's own extent, not the centre line and not the advance): "Left" puts the two left ink edges together, "Centre" the two ink centres, "Right" the two right ink edges. The rule is the same whichever glyph of the set is being edited, the heights are always the shared ones, the choice is remembered for the font, and the ghost holds still while a point is dragged. Pointing at a ghost still reads its own coordinates; a ghost drawn behind adds "shown shifted by N", the distance it was moved across.
+- **Ghost glyphs:** other glyphs of the same font shown faintly behind or beside the one being edited. Beside, each ghost stands after the glyph at its own advance, as in a line of text. Behind, a ghost is placed by its ink (the built shape's own extent, not the centre line and not the advance): "Left" puts the two left ink edges together, "Centre" the two ink centres, "Right" the two right ink edges. The rule is the same whichever glyph of the set is being edited, the heights are always the shared ones, the choice is kept with the font, and the ghost holds still while a point is dragged. The characters in the ghost box and the preview text are kept with the font too. Pointing at a ghost still reads its own coordinates; a ghost drawn behind adds "shown shifted by N", the distance it was moved across.
 - **Stepping through a set:** the glyph opened from the grid and its ghosts are one working set, in the order of the ghost box (Q with ghosts "8PR" is Q, 8, P, R). `]` edits the next one and `[` the previous, going round; the small row of buttons at the top left of the canvas does the same by click, and so does a double-click on a ghost. The one being edited leaves the ghosts and the one left behind joins them, in the same order; the ghost box, the weight, the zoom and the place are kept, the draft is saved before leaving, and each glyph keeps its own undo history until another font is opened. Opening a glyph from the grid starts a new set.
-- **The other weight:** the small "Bold" (or "Regular") buttons at the top of the canvas show the same glyph in the other weight: "Over" draws it under the one being edited as a faint teal shape with dashed teal centre lines, placed by the same Left, Centre or Right ink rule as a ghost drawn behind; "Beside" draws it after the glyph with its own advance marked. Click the lit button to hide it. It is only shown: `W` still switches the weight being edited. Pointing at it reads its own lines, named with the weight. The choice is remembered for the font.
+- **The other weight:** the small "Bold" (or "Regular") buttons at the top of the canvas show the same glyph in the other weight: "Over" draws it under the one being edited as a faint teal shape with dashed teal centre lines, placed by the same Left, Centre or Right ink rule as a ghost drawn behind; "Beside" draws it after the glyph with its own advance marked. Click the lit button to hide it. It is only shown: `W` still switches the weight being edited. Pointing at it reads its own lines, named with the weight. The choice is remembered in this browser.
 - **Weights out of step:** two lines at the top of "Versions" say how the two weights stand: in step, this one changed and the other did not (or has no draft), or both changed differently, with the first place they differ. The canvas title says "weights differ", such a glyph has an amber bar under it in the grid, and the "Differ" filter lists them. "Copy these lines to Bold" gives the other weight the centre lines on the canvas, keeping its own stroke widths, gain, cuts and side spaces, as one undo step; "Link the weights" does that and keeps them the same from then on. Where Bold has its own drawing in the font (B, D, M, N, P, S and Z in Asanova) the line says so and the copy asks first.
 - **Confirming two weights:** when the other weight would be left without a confirmed version of the same name, "Confirm" and "Tag and confirm" ask each time: "Both" (the other weight gets these lines first, unless it has its own drawing, and both are confirmed under one name), this weight only, or cancel. A glyph confirmed in one weight only has a hollow green dot in the grid.
 - **Keys and text boxes:** single-key shortcuts act only when no text box has focus. In a box (the character search, the ghost box, the preview text, a path, a version name, a number) keys type and do nothing else; `Esc` leaves the box.
@@ -41,20 +41,101 @@ Needs Node 24 or later. The fonts it offers are listed in `fonts.json` (paths to
 
 "Same lines in both weights" is on when Regular and Bold draw the same centre line in the font script: a change in one weight is then copied to the other, and only the stroke widths differ.
 
-## Where edits are saved
+## Where a font's work is kept
 
-One file per glyph and weight, written by the local server as you work (about a third of a second after each change):
+In the font's own repository, in one folder named `moji-editor`, as plain JSON that can be committed and read in a diff. Whoever opens the repository in this editor sees the same guides, versions and confirmed glyphs.
 
 ```
-edits/<font id>/<codepoint, hex>-<weight>.json     e.g. edits/asanova/0026-Regular.json
+<your font's repository>/
+  moji-editor/
+    font.json                       what the font is: name, font files, guide heights, preview text
+    guides.json                     the guides people added, with their lock state
+    glyphs/<codepoint, hex>-<weight>.json     one saved glyph, e.g. glyphs/0026-Regular.json
+    centre-lines.json               only for a font drawn from centre lines (see below)
 ```
 
-`edits/` is git-ignored. "Revert glyph" deletes the glyph's files, versions included. The tool never writes into a font's own repository.
+The local server writes a glyph's file about a third of a second after each change. "Revert glyph" deletes the glyph's files, versions included. The editor writes inside `moji-editor/` and nowhere else in a font's repository, and it never runs git there: committing is yours.
+
+Which place is in use is worked out on every request, and the note under the character grid says which:
+
+- **The font's own folder** when `<repository>/moji-editor` is there, or when nothing has been saved for the font yet (the folder is then made on the first save, with a `font.json` written from what the list says).
+- **This editor's `edits/<font id>/`** when that folder has files from an earlier version of the editor and the repository has no `moji-editor` folder yet. Nothing changes for such a font until its folder appears; from the next request after that the editor reads and writes the folder only. `node scripts/move-to-font-folder.ts <font id>` says what it would copy; with `--write` it builds the folder beside its place, renames it into place in one step, and copies anything saved in the old place meanwhile. It never changes `edits/`, and run again it only compares the two places. `--with-centre-lines` adds `centre-lines.json`.
+- **This editor's own copy** (`data/overlay/<font id>/`) for a font marked `"readOnly": true` in the list: the repository is only read, and what you change lies over it.
+
+Only what belongs to one screen stays in the browser: zoom and pan, the rulers switch, which other-weight view is on.
+
+### Add this folder to your font's repository
+
+Only `font.json` is needed, and the editor writes one for you on the first save. Every path in it is relative to the repository's root, with no `..` and nothing absolute; a path that leaves the repository is ignored and named in the page.
+
+```json
+{
+  "format": "moji-editor/font/1",
+  "name": "My Font",
+  "weights": { "Regular": "fonts/MyFont-Regular.ttf", "Bold": "fonts/MyFont-Bold.ttf" },
+  "guides": [
+    { "y": 0, "label": "cap height" },
+    { "y": 700, "label": "baseline" }
+  ],
+  "preview": "Hamburgefonts 0123",
+  "references": "HOno",
+  "ghostInk": "left",
+  "licence": "OFL-1.1"
+}
+```
+
+- `weights`: a name and a TTF or OTF file for each weight. Left out, the editor looks for font files in the repository's root, `fonts/`, `fonts/ttf/` and `fonts/otf/` and names each by what follows the last hyphen in its file name.
+- `guides`: the font's own guide heights, in the editor's space (y grows downwards, the cap height is 0). `"line": true` marks a height of the centre line rather than of the ink. Left out, the guides come from the font file: ascender, cap height, x-height, baseline, descender.
+- `preview`, `references`, `ghostInk`: the preview text, the characters in the ghost box, and where a ghost drawn behind sits (`left`, `centre` or `right`). The page writes these three as they change.
+- `licence`: one line, shown in the page.
+- `centreLines`: where the centre lines file is, if not `moji-editor/centre-lines.json`.
+- `adapter`: `{ "script", "python", "env" }`, a script of the font that gives its centre lines. See "Scripts are not run" below.
+- `theme`: colours by name (`#rrggbb`), kept for the sheets the editor will make.
+
+`guides.json`:
+
+```json
+{
+  "format": "moji-editor/guides/1",
+  "guides": [
+    {"id":"g1","axis":"y","at":300.5,"label":"","locked":true,"glyph":null},
+    {"id":"g2","axis":"x","at":450,"label":"","locked":false,"glyph":"0026"}
+  ]
+}
+```
+
+`axis` `y` is a level guide at that height and `x` an upright one; `glyph` is `null` for every glyph, or the code point of the one glyph it belongs to.
+
+`centre-lines.json` is what lets a font drawn from stroked centre lines open as centre lines on a machine that does not run the font's script: `{ "source", "capHeight", "weights": { "<weight>": { "glyphs": { "uni0026": { "char", "sides", "advance", "builtAdvance", "strokes": [{ "d", "weight", "gain", "width", "trim", "m" }], "derived" } }, "cmap": { "0026": "uni0026" } } } }`, with paths in the editor's space. `node server/export.ts --to-folder <font id>` writes it from the font's script (Asanova's, both weights, is about 433 KB).
+
+Each file names its `format`. Sizes are capped: `font.json` and `guides.json` 256 KB each, a glyph file 4 MB, `centre-lines.json` 32 MB, 500 guides, 20 weights.
+
+### The list of fonts
+
+`fonts.local.json` beside this README (git-ignored; `fonts.example.json` is the pattern):
+
+```json
+{
+  "fonts": [
+    { "id": "my-font", "path": "~/fonts/my-font" },
+    { "id": "a-friends-font", "path": "~/fonts/theirs", "readOnly": true }
+  ]
+}
+```
+
+`id` is the name in the page's address and in `edits/`; `path` is the font's repository. `font` may hold the same fields as `font.json`, used until the repository has one of its own. Three places can be set from outside: `MOJI_FONTS_LIST` (the list, default `fonts.local.json` here), `MOJI_EDITS_DIR` (the edits folder of before, default `edits/`) and `MOJI_DATA_DIR` (the editor's own data, default `data/`).
+
+### Scripts are not run, and only this page can write
+
+- **A font's folder is data.** Every field read from it is checked for type, size and range, and what does not fit is ignored and named in the page. Nothing in a repository is run because its JSON says so.
+- **A font's script runs only when your own list says so.** `adapter` names a script that gives centre lines. It is run only for an entry of your list that has `"runAdapter": true` and is not read-only; the page then says "run by this editor". Without that the script is never run: the editor reads `centre-lines.json` if the folder has one, and otherwise opens the font as outlines and says that the script was not run. With it, the script is read when the server starts and again whenever the font is opened and the script is newer than what the editor holds (kept in `data/`, never in the font); `pnpm export` reads it again by hand. The one script the editor knows how to read today is Asanova's `sources/build.py` (`scripts/export_asanova.py`).
+- **The server listens on 127.0.0.1 only**, answers only requests addressed to `localhost` or `127.0.0.1` on its own port, and refuses any request that changes something unless it comes from its own page (the `Origin` and `Sec-Fetch-Site` headers), so another site open in the browser cannot save, delete or change settings.
+- **Names from the page never become paths unchecked.** A glyph file's name must be `<hex>-<weight>`, and a font is found by its id in your list.
 
 To list what is ready for the font, with the lines each one replaces:
 
 ```sh
-pnpm confirmed asanova            # or: node scripts/confirmed.ts asanova --json
+pnpm confirmed my-font            # or: node scripts/confirmed.ts my-font --json
 ```
 
 A glyph confirmed in one weight and not in another gets a line such as `Bold: not confirmed (draft: none)` under it (`none`, `same as font` or `differs`), and `otherWeights` in the JSON, so a half-confirmed glyph is not applied to one weight by mistake.
@@ -104,12 +185,12 @@ A glyph confirmed in one weight and not in another gets a line such as `Bold: no
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test     # Biome, TypeScript, Vitest (geometry and file format)
-pnpm test:browser                            # Playwright on port 9376, edits go to test-results/
+pnpm test:browser                            # Playwright on port 9376, on made-up fonts built in test-results/
 ```
 
 ## Built with
 
-[opentype.js](https://github.com/opentypejs/opentype.js) (MIT) reads the font files. Everything else is this repository's own code: no framework and no bundler.
+[opentype.js](https://github.com/opentypejs/opentype.js) (MIT) reads the font files, and writes the made-up ones the browser tests run on. Everything else is this repository's own code: no framework and no bundler.
 
 ## Licence
 
