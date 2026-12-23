@@ -44,7 +44,7 @@ The editor does not build fonts. It writes down what you changed, and you or you
 
 **In your browser, nothing to install:** [the site](https://johnmorrisdotca.github.io/moji-editor/) opens the editor on the Asanova font. What you change stays in your browser; "Download my changes" gives you the files.
 
-**インストールせずに、ブラウザーで試せます。**[公開サイト](https://johnmorrisdotca.github.io/moji-editor/?lang=ja)では、Asanova フォントを開いたエディターを使えます。変更した内容はブラウザーに残り、「Download my changes」（変更をダウンロード）でファイルを受け取れます。
+**インストールせずに、ブラウザーで試せます。**[公開サイト](https://johnmorrisdotca.github.io/moji-editor/?lang=ja)では、Asanova フォントを開いたエディターを使えます。変更した内容はブラウザーに残り、「変更をダウンロード」でファイルを受け取れます。
 
 **On your own computer,** you need [Node](https://nodejs.org/) 24 or later and [pnpm](https://pnpm.io/).
 
