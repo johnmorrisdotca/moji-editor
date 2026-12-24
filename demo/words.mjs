@@ -72,7 +72,7 @@ export const WORDS = {
     pageAsanova: "Asanova",
     tryIt: "エディターを試す",
     here: "これはエディターそのもので、Asanova フォントを開いています。インストールはいりません。",
-    full: "画面いっぱいで開く",
+    full: "全画面で開く",
     phone: "エディターには広い画面が必要です。使うときは、パソコンでこのページを開いてください。",
     frame: "Asanova フォントを開いた Moji Editor",
     picture: "Asanova の文字を開いた Moji Editor。マス目の上に中心線と点があり、左にフォントの文字が並んでいます",
