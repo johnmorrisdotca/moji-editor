@@ -4,6 +4,28 @@
   --intro-room: 8rem;
   --intro-room-wide: 5.25rem;
 }
+/* The header keeps the same rows in both languages: the links beside the title on a wide window, in rows of their own on a narrow one. */
+header .intro {
+  flex: 1 1 0;
+}
+header .name a {
+  white-space: nowrap;
+}
+@media (max-width: 1099px) {
+  header .intro {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 649px) {
+  header nav a {
+    padding: 0 2px;
+  }
+}
+@media (max-width: 339px) {
+  header nav {
+    gap: 4px;
+  }
+}
 .try {
   display: grid;
   gap: 10px;
