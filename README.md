@@ -172,3 +172,148 @@ MIT, see [LICENSE](./LICENSE). The fonts you open keep their own licences.
 The editor uses [opentype.js](https://github.com/opentypejs/opentype.js) (MIT) to read font files. It is developed with [TypeScript](https://www.typescriptlang.org/) (Apache-2.0), [Biome](https://biomejs.dev/) (MIT or Apache-2.0), [Vitest](https://vitest.dev/) (MIT) and [Playwright](https://playwright.dev/) (Apache-2.0). The picture above shows [Asanova](https://github.com/johnmorrisdotca/asanova), a font under the [SIL Open Font License 1.1](https://github.com/johnmorrisdotca/asanova/blob/main/OFL.txt). It is not part of the editor.
 
 フォントファイルの読み込みには [opentype.js](https://github.com/opentypejs/opentype.js)（MIT）を使っています。開発には [TypeScript](https://www.typescriptlang.org/)（Apache-2.0）、[Biome](https://biomejs.dev/)（MIT または Apache-2.0）、[Vitest](https://vitest.dev/)（MIT）、[Playwright](https://playwright.dev/)（Apache-2.0）を使っています。上の画像に写っているのは [Asanova](https://github.com/johnmorrisdotca/asanova) というフォントで、[SIL Open Font License 1.1](https://github.com/johnmorrisdotca/asanova/blob/main/OFL.txt) で公開されています。エディターには含まれていません。
+
+## The family / ファミリー
+
+<!-- family:start (made by kazoku-family-readme from @johnmorrisdotca/kazoku-ui/family-template; change that, not this) -->
+Moji Editor is one of forty-nine packages, each made for the same site, each at
+[github.com/johnmorrisdotca](https://github.com/johnmorrisdotca) or [github.com/spxis](https://github.com/spxis). Each is MIT unless it says otherwise.
+
+Moji Editor は、同じサイトのために作られた 49 個のパッケージの一つです。どのパッケージも上の2か所のいずれかにあります。特に書かれていなければ、ライセンスは MIT です。
+
+**Games — board / ボードゲーム**
+
+- [Domino](https://github.com/johnmorrisdotca/domino) (ドミノ), [demo](https://johnmorrisdotca.github.io/domino/): dominoes and Mexican Train.
+  ドミノと Mexican Train。
+- [Gunjin](https://github.com/johnmorrisdotca/gunjin) (軍人), [demo](https://johnmorrisdotca.github.io/gunjin/): hidden-rank strategy games.
+  駒の階級を隠して遊ぶ戦略ゲーム。
+- [Narabe](https://github.com/johnmorrisdotca/narabe) (並べ), [demo](https://johnmorrisdotca.github.io/narabe/): abstract board games, one engine.
+  アブストラクトなボードゲームを一つのエンジンで。
+- [Sugoroku](https://github.com/johnmorrisdotca/sugoroku) (双六), [demo](https://johnmorrisdotca.github.io/sugoroku/): backgammon and its variants.
+  バックギャモンとその派生ルール。
+- [Tenka](https://github.com/johnmorrisdotca/tenka) (天下), [demo](https://johnmorrisdotca.github.io/tenka/): world conquest on a real map.
+  実際の地図で世界を征服。
+
+**Games — cards & tiles / カードと牌のゲーム**
+
+- [Fuda Cards](https://github.com/johnmorrisdotca/fuda-cards) (札), [demo](https://johnmorrisdotca.github.io/fuda-cards/): collectible card frames.
+  コレクション用のカード枠。
+- [Hitotsu](https://github.com/johnmorrisdotca/hitotsu) (一つ), [demo](https://johnmorrisdotca.github.io/hitotsu/): a colour-card shedding game.
+  色つきのカードを出し切るゲーム。
+- [Jarajara](https://github.com/johnmorrisdotca/jarajara) (ジャラジャラ), [demo](https://johnmorrisdotca.github.io/jarajara/): mahjong tiles as SVG.
+  SVG の麻雀牌。
+- [Kumimoji](https://github.com/johnmorrisdotca/kumimoji) (組み文字), [demo](https://johnmorrisdotca.github.io/kumimoji/): a crossword tile race.
+  文字タイルをクロスワードのように並べて速さを競うゲーム。
+- [Toranpu](https://github.com/johnmorrisdotca/toranpu) (トランプ), [demo](https://johnmorrisdotca.github.io/toranpu/): playing cards and solitaires.
+  トランプとソリティア。
+
+**Games — puzzles / パズルゲーム**
+
+- [Houseki](https://github.com/johnmorrisdotca/houseki) (宝石), [demo](https://johnmorrisdotca.github.io/houseki/): gem matching puzzles.
+  宝石をそろえるパズル。
+- [Jirai](https://github.com/johnmorrisdotca/jirai) (地雷), [demo](https://johnmorrisdotca.github.io/jirai/): minesweeper with no guessing.
+  当てずっぽうに頼らず解けるマインスイーパー。
+- [Karakuri](https://github.com/johnmorrisdotca/karakuri) (からくり), [demo](https://johnmorrisdotca.github.io/karakuri/): eight hyper-casual puzzles.
+  手軽に遊べる8種類のパズル。
+- [Kazu](https://github.com/johnmorrisdotca/kazu) (数), [demo](https://johnmorrisdotca.github.io/kazu/): Sudoku and other number puzzles.
+  数独などの数字パズル。
+- [Kyuubu](https://github.com/johnmorrisdotca/kyuubu) (キューブ), [demo](https://johnmorrisdotca.github.io/kyuubu/): a turning cube, 2×2 to 7×7.
+  回して遊ぶキューブ（2×2〜7×7）。
+- [Meikyuu](https://github.com/johnmorrisdotca/meikyuu) (迷宮), [demo](https://johnmorrisdotca.github.io/meikyuu/): mazes on many grids.
+  さまざまな形のマスで作る迷路。
+- [Suido](https://github.com/johnmorrisdotca/suido) (水道), [demo](https://johnmorrisdotca.github.io/suido/): a pipe puzzle.
+  パイプをつなぐパズル。
+- [Tobiishi](https://github.com/johnmorrisdotca/tobiishi) (飛び石), [demo](https://johnmorrisdotca.github.io/tobiishi/): peg solitaire.
+  ペグ・ソリティア。
+- [Tsunagi](https://github.com/johnmorrisdotca/tsunagi) (繋ぎ), [demo](https://johnmorrisdotca.github.io/tsunagi/): a line-joining logic puzzle.
+  線をつなぐ論理パズル。
+
+**Games — dice & random / ダイスと乱数**
+
+- [Korokoro](https://github.com/johnmorrisdotca/korokoro) (コロコロ), [demo](https://johnmorrisdotca.github.io/korokoro/): dice and their odds.
+  ダイスと出目の確率。
+- [Tane](https://github.com/johnmorrisdotca/tane) (種), [demo](https://johnmorrisdotca.github.io/tane/): seeded random numbers.
+  シード値で再現できる乱数。
+
+**Language / ことばと文字**
+
+- [Bushu](https://github.com/johnmorrisdotca/bushu) (部首), [demo](https://johnmorrisdotca.github.io/bushu/): find a kanji by its parts.
+  漢字を部分から探す。
+- [Hikidashi](https://github.com/johnmorrisdotca/hikidashi) (引き出し), [demo](https://johnmorrisdotca.github.io/hikidashi/): small Japanese text tools.
+  日本語の文章に使える小さなツール。
+- [Jisho](https://github.com/johnmorrisdotca/jisho) (辞書), [demo](https://johnmorrisdotca.github.io/jisho/): Japanese words and kanji.
+  日本語の単語と漢字。
+- [Kotoba](https://github.com/johnmorrisdotca/kotoba) (言葉), [demo](https://johnmorrisdotca.github.io/kotoba/): word lists and word-game rules.
+  単語リストとことば遊びのルール。
+- [Nanori](https://github.com/johnmorrisdotca/nanori) (名乗り), [demo](https://johnmorrisdotca.github.io/nanori/): Japanese names for test data.
+  テストデータ用の日本人の名前。
+
+**Space Program X**
+
+- [Chikyu Earth](https://github.com/johnmorrisdotca/chikyu-earth) (地球), [demo](https://johnmorrisdotca.github.io/chikyu-earth/): a line-drawn globe.
+  線画の地球儀。
+- [Hoshi Stars](https://github.com/johnmorrisdotca/hoshi-stars) (星), [demo](https://johnmorrisdotca.github.io/hoshi-stars/): stars, constellations and sky maps.
+  恒星、星座、星図。
+- [Uchusen Rockets](https://github.com/johnmorrisdotca/uchusen-rockets) (宇宙船), [demo](https://johnmorrisdotca.github.io/uchusen-rockets/): rockets as drawings and 3D.
+  ロケットの図と3D表示。
+- [Wakusei Planets](https://github.com/johnmorrisdotca/wakusei-planets) (惑星), [demo](https://johnmorrisdotca.github.io/wakusei-planets/): the Sun, planets and moons.
+  太陽、惑星、衛星。
+
+**Geography & data / 地理とデータ**
+
+- [Address Plus](https://github.com/johnmorrisdotca/address-plus) (アドレスプラス), [demo](https://johnmorrisdotca.github.io/address-plus/): addresses in seven countries.
+  7か国の住所。
+- [Chizu](https://github.com/johnmorrisdotca/chizu) (地図), [demo](https://johnmorrisdotca.github.io/chizu/): maps of the world and its regions.
+  世界と各地域の地図。
+- [Hako Devices](https://github.com/johnmorrisdotca/hako-devices) (箱), [demo](https://johnmorrisdotca.github.io/hako-devices/): computers, phones and consoles, drawn.
+  コンピューター、携帯電話、ゲーム機の図。
+- [Hata](https://github.com/johnmorrisdotca/hata) (旗), [demo](https://johnmorrisdotca.github.io/hata/): flags as SVG.
+  SVG の旗。
+- [Kinshu](https://github.com/johnmorrisdotca/kinshu) (金種), [demo](https://johnmorrisdotca.github.io/kinshu/): currencies, cash and exchange rates.
+  通貨、現金、為替レート。
+- [Koyomi Calendars](https://github.com/johnmorrisdotca/koyomi-calendars) (暦), [demo](https://johnmorrisdotca.github.io/koyomi-calendars/): calendar icons and months as SVG.
+  SVG のカレンダーアイコンと月間カレンダー。
+- [Kuni](https://github.com/johnmorrisdotca/kuni) (国), [demo](https://johnmorrisdotca.github.io/kuni/): countries and their regions.
+  国とその地域。
+
+**Sports / スポーツ**
+
+- [Dougu Sports](https://github.com/johnmorrisdotca/dougu-sports) (道具), [demo](https://johnmorrisdotca.github.io/dougu-sports/): sports emblems and gear as SVG.
+  SVG のスポーツのエンブレムと用具。
+- [Kyogijo Stadiums](https://github.com/johnmorrisdotca/kyogijo-stadiums) (競技場), [demo](https://johnmorrisdotca.github.io/kyogijo-stadiums/): sports venues drawn to scale.
+  縮尺どおりに描いたスポーツ会場。
+- [Meigen Sports](https://github.com/johnmorrisdotca/meigen-sports) (名言), [demo](https://johnmorrisdotca.github.io/meigen-sports/): sports quotations and history.
+  スポーツの名言と歴史。
+- [Senshu Jerseys](https://github.com/johnmorrisdotca/senshu-jerseys) (選手), [demo](https://johnmorrisdotca.github.io/senshu-jerseys/): sports jerseys and kits as SVG.
+  スポーツのジャージーとユニフォーム一式を SVG で。
+- [Taisen Brackets](https://github.com/johnmorrisdotca/taisen-brackets) (対戦), [demo](https://johnmorrisdotca.github.io/taisen-brackets/): tournament brackets as SVG.
+  SVG のトーナメント表。
+
+**Emblems & heraldry / 紋章と図案**
+
+- [Kamon Crests](https://github.com/johnmorrisdotca/kamon-crests) (家紋), [demo](https://johnmorrisdotca.github.io/kamon-crests/): Japanese family crests as SVG.
+  日本の家紋を SVG で。
+
+**Fonts / フォント**
+
+- [Asanova](https://github.com/johnmorrisdotca/asanova) (アサノヴァ), [demo](https://johnmorrisdotca.github.io/asanova/): a single-case Latin and kana display font.
+  欧文大文字とかなの見出し用書体。
+- [Kamon Font](https://github.com/johnmorrisdotca/kamon-font) (家紋フォント), [demo](https://johnmorrisdotca.github.io/kamon-font/): Japanese family crests as a font. Not on npm yet.
+  日本の家紋を収録したフォント。npm ではまだ公開していません。
+- [Microma JP](https://github.com/johnmorrisdotca/michroma-jp) (ミクロマ), [demo](https://johnmorrisdotca.github.io/michroma-jp/): a wide Latin and kana display font.
+  横長の欧文・かな書体。
+- [Moji Editor](https://github.com/johnmorrisdotca/moji-editor) (文字エディター): an open-source glyph editor.
+  オープンソースの文字エディター。
+
+**Developer tools / 開発ツール**
+
+- [REST in Pieces](https://github.com/spxis/rest-in-pieces) (レスト・イン・ピーシーズ), [demo](https://spxis.github.io/rest-in-pieces/): seeded test data and REST APIs.
+  シード値で再現できるテストデータと REST API。
+- [SumiLabu Client](https://github.com/johnmorrisdotca/sumilabu-client) (スミラブ・クライアント), [demo](https://johnmorrisdotca.github.io/sumilabu-client/): ticket and telemetry client.
+  チケットとテレメトリーのクライアント。
+
+
+**This package is Moji Editor.** The demos of all forty-nine share one header and footer, so each links the rest.
+
+**このパッケージは Moji Editor です。** 49 個のデモはすべて同じヘッダーとフッターを使い、どのデモからもほかのデモに移れます。
+<!-- family:end -->
