@@ -1,0 +1,9 @@
+{
+  "title": "Moji Editor",
+  "kana": "文字エディター",
+  "job": "glyph editor for fonts drawn from code",
+  "pitch": {
+    "en": "A small open-source editor for fonts drawn from code.",
+    "ja": "コードで描くフォントのための、小さなオープンソースのエディターです。"
+  }
+}

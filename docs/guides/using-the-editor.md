@@ -1,4 +1,9 @@
-# Using the editor
+---
+title: Using the editor
+section: how-to
+order: 1
+description: The whole of what is on the page, part by part.
+---
 
 The whole of what is on the page, part by part. The [README](../../README.md) has the short version.
 

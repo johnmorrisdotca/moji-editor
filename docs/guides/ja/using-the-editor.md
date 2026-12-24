@@ -1,6 +1,11 @@
-# エディターの使い方
+---
+title: エディターの使い方
+section: how-to
+order: 1
+description: 画面にあるものを、部分ごとにすべて説明します。
+---
 
-画面にあるものを、部分ごとにすべて説明します。短い説明は [README](../../../README.md) にあります。英語版は [Using the editor](../using-the-editor.md) です。画面の表示は英語なので、ボタンやタブの名前は英語のまま「」で示します。
+画面にあるものを、部分ごとにすべて説明します。短い説明は [README](../../../README.md) にあります。英語版は [Using the editor](https://github.com/johnmorrisdotca/moji-editor/blob/main/docs/guides/using-the-editor.md) です。画面の表示は英語なので、ボタンやタブの名前は英語のまま「」で示します。
 
 ## 画面
 

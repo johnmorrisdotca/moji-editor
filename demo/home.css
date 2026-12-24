@@ -1,0 +1,74 @@
+/* What is Moji Editor's own on the family's home page. */
+/* The header's words in the longer language, at 320px and on a wide screen. */
+:root {
+  --intro-room: 8rem;
+  --intro-room-wide: 5.25rem;
+}
+.try {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.try-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.try-head p {
+  margin: 0;
+  flex: 1 1 24rem;
+}
+.try-head .fam-button {
+  text-decoration: none;
+}
+/* A fixed height, so nothing below moves as the editor loads. */
+.try-frame {
+  display: block;
+  width: 100%;
+  height: clamp(640px, 86vh, 900px);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: #fff;
+}
+.try-phone {
+  display: none;
+  margin: 0;
+}
+.try-phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.try-phone figcaption {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.more pre {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.more pre + p {
+  margin-top: 12px;
+}
+.links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-bottom: 24px;
+}
+@media (max-width: 760px) {
+  .try-head,
+  .try-frame {
+    display: none;
+  }
+  .try-phone {
+    display: block;
+  }
+}
