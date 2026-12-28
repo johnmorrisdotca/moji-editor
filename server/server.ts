@@ -26,7 +26,7 @@ import {
 
 const port = Number(process.argv[2]);
 if (!Number.isInteger(port) || port < 9375 || port > 9399) {
-  console.error("usage: node server/server.ts <port>   (this project's ports are 9375 to 9399)");
+  console.error("usage: moji-editor <port>, or node server/server.ts <port> in the source   (this project's ports are 9375 to 9399)");
   process.exit(1);
 }
 
@@ -41,7 +41,13 @@ if (wrong !== undefined) {
 }
 
 const places = placesFromEnv();
-const TYPES: Record<string, string> = { html: "text/html", css: "text/css", ts: "text/javascript", json: "application/json" };
+const TYPES: Record<string, string> = {
+  html: "text/html",
+  css: "text/css",
+  ts: "text/javascript",
+  js: "text/javascript",
+  json: "application/json",
+};
 const scripts = new Map<string, { mtime: number; code: string }>();
 
 function send(res: ServerResponse, status: number, body: string | Buffer, type = "application/json") {
@@ -146,7 +152,7 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
 
 function page(res: ServerResponse, path: string) {
   const name = path === "/" ? "index.html" : path.replace(/^\/src\//, "");
-  if (!/^[a-z-]+\.(html|css|ts)$/.test(name)) return send(res, 404, "not found", "text/plain");
+  if (!/^[a-z-]+\.(html|css|ts|js)$/.test(name)) return send(res, 404, "not found", "text/plain");
   const file = join(ROOT, "src", name);
   if (!existsSync(file)) return send(res, 404, "not found", "text/plain");
   const ext = name.split(".").pop() as string;

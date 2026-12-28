@@ -19,15 +19,15 @@ description: まずブラウザーで試し、そのあと自分のパソコン�
 
 ## 自分のパソコンで動かす
 
-[Node](https://nodejs.org/) 24 以降と [pnpm](https://pnpm.io/) が必要です。
+[Node](https://nodejs.org/) 24 以降が必要です。次のコマンド一つで、エディターのダウンロードと起動ができます。
 
 ```sh
-git clone https://github.com/johnmorrisdotca/moji-editor.git
-cd moji-editor && pnpm install
-pnpm start
+npx @johnmorrisdotca/moji-editor
 ```
 
 `http://localhost:9375` を開いて「Add font」を選び、フォントのリポジトリがあるフォルダーを指定します。インストールしたエディターは、作業をそのリポジトリに保存します。
+
+インストールしておく場合は、`npm install -g @johnmorrisdotca/moji-editor` を実行し、`moji-editor` で起動します。ほかにできることは `moji-editor --help` で表示されます（英語）。
 
 ## 次に読むもの
 

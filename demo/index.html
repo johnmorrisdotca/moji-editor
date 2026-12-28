@@ -4,12 +4,15 @@
     <!--family:head-->
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="family.css" />
+    <link rel="stylesheet" href="letters.css" />
     <link rel="stylesheet" href="home.css" />
   </head>
   <body>
     <main>
-      <!--family:header--><!--frame:header-->
+      <!--family:header-->
 
+      <!--family:tabs-->
+      <!--tab:type-->
       <section class="try" aria-labelledby="try-h">
         <h2 id="try-h" class="fam-sr" data-say="tryIt"></h2>
         <div class="try-head">
@@ -22,8 +25,15 @@
           <figcaption data-say="phone"></figcaption>
         </figure>
       </section>
-
-      <section class="more" aria-labelledby="what-h">
+      <!--tab:letters-->
+      <section aria-labelledby="letters-h">
+        <h2 id="letters-h" data-heading="letters"></h2>
+        <p class="letters-wide" data-say="lettersLede"></p>
+        <p class="letters-narrow" data-say="lettersPhone"></p>
+        <ul class="letters" data-testid="letters">{{LETTERS}}</ul>
+      </section>
+      <!--tab:what-->
+      <section aria-labelledby="what-h">
         <h2 id="what-h" data-heading="what"></h2>
         <p data-say="whatLede"></p>
         <ul>
@@ -32,42 +42,30 @@
           <li data-say="whatVersions"></li>
           <li data-say="whatSheet"></li>
         </ul>
-      </section>
-
-      <section class="more" aria-labelledby="own-h">
-        <h2 id="own-h" data-heading="own"></h2>
-        <p data-say="ownLede"></p>
-        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable by keyboard -->
-        <pre tabindex="0"><code>git clone https://github.com/johnmorrisdotca/moji-editor.git
-cd moji-editor &amp;&amp; pnpm install
-pnpm start</code></pre>
-        <p data-say="ownRun"></p>
-      </section>
-
-      <section class="more" aria-labelledby="fonts-h">
         <h2 id="fonts-h" data-heading="fonts"></h2>
         <p data-say="fontsSite"></p>
         <p data-say="fontsOwn"></p>
-      </section>
-
-      <section class="more" aria-labelledby="kept-h">
         <h2 id="kept-h" data-heading="kept"></h2>
         <p data-say="keptSite"></p>
         <p data-say="keptOwn"></p>
       </section>
-
-      <section class="more links" aria-labelledby="more-h">
+      <!--tab:download-->
+      <section aria-labelledby="own-h">
+        <h2 id="own-h" data-heading="own"></h2>
+        <p data-say="ownLede"></p>
+        <p class="fam-install"><code>npx {{PACKAGE}}</code><button type="button" class="fam-button" data-family-copy="npx {{PACKAGE}}" data-text-en="Copy" data-text-ja="コピー">Copy</button></p>
+        <p data-say="ownRun"></p>
         <h2 id="more-h" data-heading="more"></h2>
-        <ul>
-          <li><a href="docs/guides/getting-started.html" data-say="guideStart" data-docs></a></li>
-          <li><a href="docs/guides/using-the-editor.html" data-say="guideUse" data-docs></a></li>
-          <li><a href="docs/guides/fonts-and-files.html" data-say="guideFiles" data-docs></a></li>
-          <li><a href="{{ASANOVA}}" data-say="asanova"></a></li>
-          <li><a href="{{REPO}}" data-say="source"></a></li>
-        </ul>
+        <p class="fam-actions">
+          <a class="fam-button" href="docs/guides/getting-started.html" data-say="guideStart" data-docs></a>
+          <a class="fam-button" href="docs/guides/using-the-editor.html" data-say="guideUse" data-docs></a>
+          <a class="fam-button" href="docs/guides/fonts-and-files.html" data-say="guideFiles" data-docs></a>
+          <a class="fam-button" href="{{NPM}}">npm</a>
+          <a class="fam-button" href="{{ASANOVA}}" data-say="asanova"></a>
+        </p>
       </section>
+      <!--/family:tabs-->
 
-      <!--frame:credits-->
       <!--family:unreviewed-->
       <!--family:footer-->
     </main>

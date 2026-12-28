@@ -19,15 +19,15 @@ The editor needs a large screen.
 
 ## Run it on your own computer
 
-You need [Node](https://nodejs.org/) 24 or later and [pnpm](https://pnpm.io/).
+You need [Node](https://nodejs.org/) 24 or later. This one command gets the editor and starts it:
 
 ```sh
-git clone https://github.com/johnmorrisdotca/moji-editor.git
-cd moji-editor && pnpm install
-pnpm start
+npx @johnmorrisdotca/moji-editor
 ```
 
 Open `http://localhost:9375`, choose "Add font" and give the folder that holds your font's repository. The installed editor saves your work in that repository.
+
+To keep it installed, run `npm install -g @johnmorrisdotca/moji-editor` and start it with `moji-editor`. `moji-editor --help` lists what else it does.
 
 ## Next
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28
+
+- The first version on npm: `npx @johnmorrisdotca/moji-editor` gets the editor and starts it.
+- npm で最初の版を公開しました。`npx @johnmorrisdotca/moji-editor` で、エディターのダウンロードと起動ができます。
+- The site has the family's new header, tabs and footer, and a tab with every letter of the font: a click opens the letter in the editor.
+- 公開サイトを、ファミリー共通の新しいヘッダー、タブ、フッターにしました。フォントのすべての文字が並ぶタブもでき、文字をクリックするとエディターで開きます。
 - The editor can run on a home server and be opened from the other devices in the house: set `MOJI_HOSTS` to the server's names or addresses. There is no password, so keep it off the internet.
 - エディターを家のサーバーで動かし、家の中のほかの機器から開けるようになりました。`MOJI_HOSTS` にサーバーの名前かアドレスを書きます。パスワードはないため、インターネットには公開しないでください。
 - First version of the editor. Open your own fonts from a folder or a git address, edit each character's centre lines or outlines with rulers, guides and snapping, keep named versions and confirm one, compare them, lock a reference glyph, and save comparison sheets. Work is kept in each font's own repository.
