@@ -540,6 +540,19 @@ describe("whose request it is", () => {
   });
 });
 
+describe("a home server's own names", () => {
+  const nas = { host: "10.0.0.5:9376", origin: "http://10.0.0.5:9376", "sec-fetch-site": "same-origin" };
+  it("answers under a name it was given, and under no other", () => {
+    expect(ownRequest(nas, 9376, true)).toBe(false);
+    expect(ownRequest(nas, 9376, true, ["10.0.0.5", "nas"])).toBe(true);
+    expect(ownRequest({ host: "nas:9376" }, 9376, false, ["10.0.0.5", "nas"])).toBe(true);
+    expect(ownRequest({ host: "evil.example:9376" }, 9376, false, ["10.0.0.5"])).toBe(false);
+  });
+  it("still refuses a write from another site's page", () => {
+    expect(ownRequest({ ...nas, origin: "https://example.com", "sec-fetch-site": "cross-site" }, 9376, true, ["10.0.0.5"])).toBe(false);
+  });
+});
+
 describe("centre lines carried by a folder", () => {
   const stroke = { d: "M0 0L10 700", weight: 80, gain: null, width: 80, trim: null, m: [1, 0, 0, -1, 0, 700] };
   const good = { char: "A", sides: [20, 20], advance: null, builtAdvance: 600, strokes: [stroke], derived: false, bounds: [0, 0, 1, 1] };

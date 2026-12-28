@@ -30,6 +30,16 @@ if (!Number.isInteger(port) || port < 9375 || port > 9399) {
   process.exit(1);
 }
 
+const names = (process.env.MOJI_HOSTS ?? "")
+  .split(",")
+  .map((name) => name.trim().toLowerCase())
+  .filter(Boolean);
+const wrong = names.find((name) => !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name));
+if (wrong !== undefined) {
+  console.error(`MOJI_HOSTS holds names or addresses with commas between them, with no port and no http://: ${wrong}`);
+  process.exit(1);
+}
+
 const places = placesFromEnv();
 const TYPES: Record<string, string> = { html: "text/html", css: "text/css", ts: "text/javascript", json: "application/json" };
 const scripts = new Map<string, { mtime: number; code: string }>();
@@ -164,7 +174,7 @@ for (const f of fonts(places)) {
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   const changes = req.method !== "GET" && req.method !== "HEAD";
-  if (!ownRequest(req.headers, port, changes)) return send(res, 403, JSON.stringify({ error: "not from this editor's own page" }));
+  if (!ownRequest(req.headers, port, changes, names)) return send(res, 403, JSON.stringify({ error: "not from this editor's own page" }));
   let parts: string[];
   try {
     parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -178,7 +188,8 @@ createServer((req, res) => {
     if (e.code !== "EADDRINUSE") throw e;
     console.log(`Moji Editor is already running: http://localhost:${port}`);
   })
-  .listen(port, "127.0.0.1", () => {
+  .listen(port, names.length > 0 ? "0.0.0.0" : "127.0.0.1", () => {
+    for (const name of names) console.log(`Open to the network, with no password: http://${name}:${port}`);
     console.log(
       `Moji Editor: http://localhost:${port}   (fonts are listed in ${tilde(places.list)}${existsSync(places.list) ? "" : ', which is made when the first font is added with "Add font" in the page'})`,
     );
