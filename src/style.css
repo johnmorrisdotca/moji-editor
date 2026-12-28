@@ -289,6 +289,9 @@ main {
 #canvas.pen {
   cursor: crosshair;
 }
+#canvas.edge {
+  cursor: col-resize;
+}
 #canvas.pan {
   cursor: grab;
 }
@@ -451,7 +454,8 @@ h2 {
   gap: 4px;
   align-items: center;
 }
-#right input[type="number"] {
+#right input[type="number"],
+#right input.space {
   width: 66px;
 }
 #right input:read-only {

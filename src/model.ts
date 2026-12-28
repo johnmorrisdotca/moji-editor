@@ -299,6 +299,22 @@ export function centreInk(doc: Doc, whole: boolean): boolean {
 }
 
 /**
+ * What a side space or advance box says: a number, a sum (62+10), a change of the number there now (+10), or the same
+ * as another glyph (=n, =n+10; =|n takes n's other side). Null for anything else.
+ */
+export function spaceValue(text: string, now: number, of: (char: string, other: boolean) => number | null): number | null {
+  const typed = text.replace(/\s/g, "");
+  const copy = /^=(\|?)(.)((?:[+-]\d*\.?\d+)*)$/u.exec(typed);
+  const sum = copy ? null : /^([+-]?\d*\.?\d+)((?:[+-]\d*\.?\d+)*)$/.exec(typed);
+  if (!copy && !sum) return null;
+  const [first, rest] = sum ? [sum[1] as string, sum[2] as string] : ["", (copy as RegExpExecArray)[3] as string];
+  const base = copy ? of(copy[2] as string, copy[1] === "|") : first.startsWith("+") ? now + Number(first) : Number(first);
+  if (base === null) return null;
+  const total = (rest.match(/[+-][\d.]+/g) ?? []).reduce((t, v) => t + Number(v), base);
+  return Number.isFinite(total) && Math.abs(total) <= 1e5 ? Math.round(total * 100) / 100 + 0 : null;
+}
+
+/**
  * How a font's build makes its Bold from Regular's lines, as its font.json says it. fitTallerThan: a Bold glyph taller
  * than this is squeezed to the height of its Regular drawing. gains: [from, gain] pairs, heaviest first: a line of at
  * least `from` units in Regular is drawn `gain` times as heavy. A font that says neither has neither.

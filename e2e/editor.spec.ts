@@ -3301,3 +3301,43 @@ test("Check rings the small slips, follows the edit, lists the glyphs and can be
   await page.getByRole("button", { name: "Sample Outline" }).click();
   await expect(page.locator("#view-marks")).toBeHidden();
 });
+
+test("space a glyph by dragging its edges and by typing sums", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await tab(page, "Glyph");
+  const left = page.locator('[data-k="side-l"]');
+  const right = page.locator('[data-k="side-r"]');
+  // H is drawn from 0 to 600 across, with 50 on each side: the edges are at -50 and 650.
+  await expect(left).toHaveValue("50");
+  const over = await client(page, 650, 200);
+  await page.mouse.move(over.x, over.y);
+  await expect(page.locator("#canvas")).toHaveClass(/edge/);
+  await dragOn(page, [650, 200], [690, 200]);
+  await expect(right).toHaveValue("90");
+  await expect(left).toHaveValue("50");
+  await dragOn(page, [-50, 200], [-80, 200]);
+  await expect(left).toHaveValue("80");
+  await expect(right).toHaveValue("90");
+  await shot(page, "52-spacing.png");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(left).toHaveValue("50");
+
+  const type = async (box: typeof left, text: string) => {
+    await box.fill(text);
+    await box.press("Enter");
+  };
+  await type(left, "+10");
+  await expect(left).toHaveValue("60");
+  await type(left, "=E+5");
+  await expect(left).toHaveValue("50");
+  await type(right, "=|E");
+  await expect(right).toHaveValue("45");
+  await type(right, "wide");
+  await expect(right).toHaveValue("45");
+  await expect(page.locator("#notice")).toContainText("=n");
+  await right.click();
+  await right.press("ArrowUp");
+  await right.press("Shift+ArrowUp");
+  await expect(right).toHaveValue("56");
+});

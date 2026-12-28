@@ -93,6 +93,7 @@ type Drag =
   | { kind: "handle"; ref: HandleRef; dir: G.Pt; before: string; moved: boolean; exact?: boolean }
   | { kind: "marquee"; start: G.Pt; end: G.Pt; add: boolean }
   | { kind: "guide"; id: string }
+  | { kind: "side"; which: "left" | "right"; from: number; sides: [number, number]; advance: number | null; before: string; moved: boolean }
   | { kind: "ref"; key: string; start: G.Pt; at: [number, number]; moved: boolean; click: Extract<Target, { type: "ghost" }> }
   | { kind: "pen"; ref: Ref; cx: number; cy: number; exact?: boolean };
 
@@ -1271,6 +1272,11 @@ function symbol(k: string, char: string): string {
   return `<svg class="symbol" viewBox="0 0 ${m.advance} ${font.baseline}" style="${size}" aria-hidden="true"><g transform="translate(${m.shift} 0)${fit ? ` matrix(1 0 0 ${fit.sy} 0 ${fit.ty})` : ""}">${strokesMarkup(d)}</g></svg><span class="spoken">${esc(char)}</span>`;
 }
 
+/** A side space or advance box: text, so that a sum or =n can be typed in it. */
+function spaceField(k: string, label: string, value: number | string, attrs = ""): string {
+  return `<label>${label}<input type="text" inputmode="decimal" autocomplete="off" class="space" data-k="${k}" value="${value}" title="A number, a sum such as 62+10 or +10, or =n for the same as n (=n+10). Up and down arrows step by 1, with Shift by 10." ${attrs}/></label>`;
+}
+
 function numField(k: string, label: string, value: number | string, attrs = ""): string {
   return `<label>${label}<input type="number" step="any" data-k="${k}" value="${value}" ${attrs}/></label>`;
 }
@@ -1406,15 +1412,15 @@ function renderInspector() {
       .join(", ")}${also.length > 6 ? "…" : ""}</div>`;
   info += "</div></div>";
   if (d.mode === "skeleton") {
-    info += `<div class="fields">${numField("side-l", "Left space", d.sides[0])}${numField("side-r", "Right space", d.sides[1])}</div>`;
-    info += `<div class="fields">${numField("advance", "Advance", d.advance ?? "", `placeholder="${m.advance} auto"`)}<span class="note">empty = from the shape</span></div>`;
+    info += `<div class="fields">${spaceField("side-l", "Left space", d.sides[0])}${spaceField("side-r", "Right space", d.sides[1])}</div>`;
+    info += `<div class="fields">${spaceField("advance", "Advance", d.advance ?? "", `placeholder="${m.advance} auto"`)}<span class="note">empty = from the shape</span></div>`;
     if (d.strokes.some((s) => s.m))
       info += `<div class="note">The font script scales, flips or reuses these lines from another glyph. The saved file also gives each line mapped back to the script's own coordinates (sourceD).</div>`;
     const fit = fitFor(weight, key);
     if (fit && Math.abs(fit.sy - 1) > 0.0005)
       info += `<div class="note">${rawView ? "Shown before the height fit: the build" : "Shown as built: the build"} fits this Bold glyph to Regular's height (× ${fmt(fit.sy, 3)})${rawView ? "." : "; the path boxes keep the script's own heights."}</div>`;
   } else {
-    info += `<div class="fields">${numField("advance", "Advance", d.advance ?? 0)}</div>`;
+    info += `<div class="fields">${spaceField("advance", "Advance", d.advance ?? 0)}</div>`;
   }
   $("glyph-info").innerHTML = info + centresHtml();
   renderLocks();
@@ -2557,7 +2563,12 @@ svg.addEventListener("pointerdown", (e) => {
   const twice = !e.shiftKey && e.timeStamp - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5;
   lastDown = { t: twice || e.shiftKey ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY };
   const guide = hit ? undefined : shownGuides()[G.nearestGuide(shownGuides(), p, 4 * unit())];
-  if (guide) {
+  // A ghost's line can lie under an edge; the edge of the glyph being edited wins.
+  const edge = !guide && !e.shiftKey && (!hit || hit.type === "ghost") ? edgeAt(p) : null;
+  if (edge) {
+    const d = doc();
+    drag = { kind: "side", which: edge, from: p.x, sides: [...d.sides], advance: d.advance, before: snapshot(), moved: false };
+  } else if (guide) {
     guideSel = guide.id;
     if (guide.locked) say("This guide is locked. Unlock it to move or delete it.");
     else drag = { kind: "guide", id: guide.id };
@@ -2634,6 +2645,8 @@ svg.addEventListener("pointermove", (e) => {
   pointer = { clientX: e.clientX, clientY: e.clientY };
   placeMarkers();
   if (!drag) {
+    const hit = edgeAt(p) && !overRuler(e) ? hitTest(p) : undefined;
+    svg.classList.toggle("edge", hit === null || hit?.type === "ghost");
     if (!hoverFrame)
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = 0;
@@ -2647,6 +2660,11 @@ svg.addEventListener("pointermove", (e) => {
     view.y = drag.vy - (e.clientY - drag.cy) * u;
     handView = true;
     renderCanvas();
+  } else if (drag.kind === "side") {
+    if (!drag.moved && Math.abs(p.x - drag.from) < 3 * unit()) return;
+    drag.moved = true;
+    readout(p, `   ${dragSide(drag, p.x - drag.from, e.altKey)}`);
+    touch();
   } else if (drag.kind === "marquee") {
     drag.end = p;
     renderCanvas();
@@ -2748,7 +2766,7 @@ svg.addEventListener("pointerup", (e) => {
     if (Math.hypot(x1 - x0, y1 - y0) < 3 * unit())
       for (const ref of shapeAt(dr.start)) if (!found.some((q) => sameRef(q, ref))) found.push(ref);
     sel = { nodes: found, seg: null, handle: null };
-  } else if ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved) {
+  } else if ((dr.kind === "nodes" || dr.kind === "handle" || dr.kind === "side") && dr.moved) {
     pushUndo(dr.before);
   } else if (dr.kind === "nodes" && dr.twice) {
     doubleClick(dr.twice);
@@ -3049,7 +3067,8 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
     renderCanvas();
     return renderInspector();
   }
-  if (input.type === "number" && k !== "advance" && (input.value === "" || Number.isNaN(v))) return renderInspector();
+  if (k === "side-l" || k === "side-r" || k === "advance") return applySpace(k, input.value);
+  if (input.type === "number" && (input.value === "" || Number.isNaN(v))) return renderInspector();
   if (k === "gap-x" || k === "gap-y") {
     const [a, b] = looseNodes();
     if (!a || !b || sel.nodes.length !== 2) return renderInspector();
@@ -3081,10 +3100,7 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
     const [pivot, moving] = ends;
     const to = k === "seg-a" ? G.rotateTo(pivot, moving, v) : G.setLength(pivot, moving, v);
     G.moveNode(moving, to.x - moving.x, to.y - moving.y);
-  } else if (k === "side-l") d.sides[0] = v;
-  else if (k === "side-r") d.sides[1] = v;
-  else if (k === "advance") d.advance = input.value === "" ? (d.mode === "outline" ? 0 : null) : v;
-  else if (name === "w" && d.strokes[i]) {
+  } else if (name === "w" && d.strokes[i]) {
     const s = d.strokes[i];
     s.width = Math.max(0, v);
     if (isBold(weight) && s.weight) s.gain = Math.round((s.width / s.weight) * 10000) / 10000;
@@ -3104,6 +3120,64 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
   } else return;
   pushUndo(before);
   touch();
+}
+
+/** A side space or advance as typed. =n reads the glyph n in the weight on the canvas. */
+async function applySpace(k: "side-l" | "side-r" | "advance", text: string): Promise<void> {
+  const d = doc();
+  const side = k === "side-l" ? 0 : 1;
+  const before = snapshot();
+  if (k === "advance" && text.trim() === "") d.advance = d.mode === "outline" ? 0 : null;
+  else {
+    const named = /^\s*=\s*\|?\s*(.)/u.exec(text)?.[1];
+    const from = named ? keyOfCp.get(named.codePointAt(0) as number) : undefined;
+    const [openKey, openWeight] = [key, weight];
+    if (from && !effectiveDoc(weight, from)) {
+      await ensureOutlines(weight, [from]);
+      if (key !== openKey || weight !== openWeight) return;
+    }
+    const now = k === "advance" ? (d.advance ?? M.docMetrics(d).advance) : d.sides[side];
+    const v = M.spaceValue(text, now, (_, other) => {
+      const g = from ? effectiveDoc(weight, from) : null;
+      if (!g) return null;
+      return k === "advance" ? M.docMetrics(g).advance : g.sides[other ? 1 - side : side];
+    });
+    if (v === null) {
+      say("Type a number, a sum such as 62+10 or +10, or =n for the same as another character in this font.");
+      return renderInspector();
+    }
+    if (k === "advance") d.advance = v;
+    else d.sides[side] = v;
+  }
+  pushUndo(before);
+  touch();
+}
+
+/** The left edge or the advance line under a point, to be dragged. An outline's left edge is where its points are. */
+function edgeAt(p: G.Pt): "left" | "right" | null {
+  if (tool !== "select" || spaceDown || versus) return null;
+  const e = edges();
+  const reach = 5 * unit();
+  if (Math.abs(p.x - e.left - e.advance) <= reach) return "right";
+  return doc().mode === "skeleton" && e.box && Math.abs(p.x - e.left) <= reach ? "left" : null;
+}
+
+/** Move one of the two edges to follow the pointer; the other stays where it is. */
+function dragSide(dr: Extract<Drag, { kind: "side" }>, dx: number, exact: boolean) {
+  const near = (v: number) => (snap && !exact ? Math.round(v) : Math.round(v * 100) / 100) + 0;
+  const d = doc();
+  if (dr.which === "left") {
+    const left = near(dr.sides[0] - dx);
+    d.sides = [left, dr.sides[1]];
+    if (dr.advance !== null) d.advance = Math.max(0, near(dr.advance + left - dr.sides[0]));
+    return `left space ${fmt(left, 2)}`;
+  }
+  if (dr.advance !== null) {
+    d.advance = Math.max(0, near(dr.advance + dx));
+    return `advance ${fmt(d.advance, 2)}`;
+  }
+  d.sides = [dr.sides[0], near(dr.sides[1] + dx)];
+  return `right space ${fmt(d.sides[1], 2)}`;
 }
 
 function action(a: string) {
@@ -3381,6 +3455,16 @@ $("right").addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.dataset.compare) applyCompare(t.dataset.compare as M.Extreme, t.value);
   else if (t.dataset.k && !versus) applyField(t.dataset.k, t);
+});
+// The space boxes are text boxes, so the arrow keys' steps are made here.
+$("right").addEventListener("keydown", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (!t.classList.contains("space") || versus || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  const now = Number(t.value || Number.parseFloat(t.placeholder));
+  if (!Number.isFinite(now)) return;
+  e.preventDefault();
+  t.value = `${Math.round((now + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)) * 100) / 100}`;
+  applyField(t.dataset.k as string, t);
 });
 $("right").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
