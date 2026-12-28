@@ -9,9 +9,16 @@ import { stripTypeScriptTypes } from "node:module";
 import { basename, join, resolve } from "node:path";
 import process from "node:process";
 import { buildFamilyParts } from "@johnmorrisdotca/kazoku-ui/family-style";
-import { FAMILY_SCRIPT, familyFooter, familyHead, familyHeader, familyUnreviewed } from "@johnmorrisdotca/kazoku-ui/family-template";
-import { pageCreditsHtml, pageHeaderHtml } from "@johnmorrisdotca/kazoku-ui/page-frame";
-import { ASANOVA, CREDITS, PAGES, REPO, SITE, WORDS } from "../demo/words.mjs";
+import {
+  FAMILY_SCRIPT,
+  familyFooter,
+  familyHead,
+  familyHeader,
+  familyUnreviewed,
+  withFamilyTabs,
+} from "@johnmorrisdotca/kazoku-ui/family-template";
+import opentype from "opentype.js";
+import { ASANOVA, CREDITS, NPM, PACKAGE, PAGES, REPO, SITE, WORDS } from "../demo/words.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const at = (...parts) => join(root, ...parts);
@@ -131,6 +138,23 @@ const withHeadings = (html) =>
       `${open}${rest}<span lang="en">${WORDS.en[key]}</span> / <span lang="ja">${WORDS.ja[key]}</span>${close}`,
   );
 
+// Every character of the first font, each a link to itself in the editor.
+const shown = fonts[0];
+const [weight, regular] = Object.entries(shown.weights)[0];
+const bytes = readFileSync(at("site", regular.url));
+const parsed = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+const points = [...Array(parsed.glyphs.length).keys()]
+  .map((n) => parsed.glyphs.get(n))
+  .filter((glyph) => glyph.unicode > 0x20 && glyph.unicode !== 0xa0 && glyph.unicode !== 0xad && glyph.unicode !== 0x3000)
+  .map((glyph) => glyph.unicode)
+  .sort((a, b) => a - b);
+const letters = points
+  .map((point) => {
+    const key = `${shown.id}/${weight}/${point.toString(16).toUpperCase().padStart(4, "0")}`;
+    return `<li><a href="try.html#${key}" data-open="${key}">${escaped(String.fromCodePoint(point))}</a></li>`;
+  })
+  .join("");
+
 const LINKS = [
   { href: "./", say: "pageDemo", also: ["index"] },
   { href: "try.html", say: "pageFull" },
@@ -139,24 +163,34 @@ const LINKS = [
 ];
 const texts = PAGES.index;
 const social = `<meta property="og:image" content="${SITE}editor.png" />`;
+const tabbed = withFamilyTabs(read("demo/index.html"), { id, own: [{ id: "what", en: WORDS.en.what, ja: WORDS.ja.what }] });
 const home = withHeadings(
   withWords(
-    read("demo/index.html")
+    tabbed
       .replace(
         "<!--family:head-->",
         () => `${familyHead({ id, title: `${texts.en.name}: ${texts.en.what}`, description: texts.en.description })}\n    ${social}`,
       )
       .replace("<!--family:header-->", () => familyHeader({ id, links: LINKS, current: "index" }))
-      .replace("<!--frame:header-->", () => pageHeaderHtml(texts, { meta: true }))
-      .replace("<!--frame:credits-->", () => pageCreditsHtml(CREDITS, { href: `${REPO}/blob/main/LICENSE` }))
       .replace("<!--family:unreviewed-->", () => familyUnreviewed({ id }))
-      .replace("<!--family:footer-->", () => familyFooter({ id }))
+      .replace("<!--family:footer-->", () =>
+        familyFooter({
+          id,
+          credits: CREDITS.en,
+          creditsJa: CREDITS.ja,
+          creditsHref: `${REPO}#licence-and-credits--ライセンスとクレジット`,
+        }),
+      )
       .replace("<!--family:script-->", () => `<script>${FAMILY_SCRIPT}</script>`)
       .replace("<!--page:words-->", () => `<script type="application/json" id="page-words">${json(WORDS)}</script>`),
   ),
-).replace(/\{\{(\w+)\}\}/g, (_, key) => ({ ASANOVA, REPO })[key]);
+).replace(/\{\{(\w+)\}\}/g, (_, key) => ({ ASANOVA, LETTERS: letters, NPM, PACKAGE })[key]);
 writeFileSync(at("site/index.html"), home);
 for (const name of ["home.js", "home.css"]) cpSync(at("demo", name), at("site", name));
+writeFileSync(
+  at("site/letters.css"),
+  `@font-face {\n  font-family: "Letters";\n  src: url("${regular.url}");\n  font-display: block;\n}\n`,
+);
 cpSync(at("docs/images/editor.png"), at("site/editor.png"));
 await buildFamilyParts(at("site"), root);
 console.log(`site built: ${fonts.map((f) => f.name).join(", ")}`);

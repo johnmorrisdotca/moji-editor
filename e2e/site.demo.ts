@@ -12,12 +12,17 @@ import { fontBytes } from "../test/made-up-font.ts";
 let away: string[] = [];
 let wrong: string[] = [];
 
-test.beforeEach(({ context, baseURL }) => {
+/** The footer's pictures: the family keeps them once, on the address the published site is on too. */
+const CARDS = /^https:\/\/johnmorrisdotca\.github\.io\/kazoku-ui\/cards\/(wide\/)?[a-z0-9-]+\.webp$/;
+
+test.beforeEach(async ({ context, baseURL }) => {
   away = [];
   wrong = [];
+  await context.route(CARDS, (route) => route.fulfill({ path: "site/editor.png", contentType: "image/png" }));
   context.on("request", (r) => {
     const url = r.url();
-    if (!url.startsWith(`${baseURL}/`) && !url.startsWith(`blob:${baseURL}/`) && !url.startsWith("data:")) away.push(url);
+    if (!url.startsWith(`${baseURL}/`) && !url.startsWith(`blob:${baseURL}/`) && !url.startsWith("data:") && !CARDS.test(url))
+      away.push(url);
     if (new URL(url).pathname.startsWith("/api/")) away.push(url);
   });
   context.on("page", (page) => watch(page));
@@ -255,4 +260,22 @@ test("the home page does not move as the editor loads, and the editor's own page
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
+test("a letter of the letters tab opens in the editor, and each tab has its own address", async ({ page }) => {
+  watch(page);
+  await page.goto("./?lang=en#letters");
+  await expect(page.locator("#letters")).toBeVisible();
+  await expect(page.locator("#editor")).not.toHaveAttribute("src", /./);
+  for (const [key, title] of [
+    ["0052", "U+0052"],
+    ["3042", "U+3042"],
+  ] as const) {
+    await page.locator("#tab-letters").click();
+    await page.locator(`[data-open="asanova/Regular/${key}"]`).click();
+    await expect(page.locator("#type")).toBeVisible();
+    await expect(page.frameLocator("#editor").locator("#glyph-title")).toContainText(title);
+  }
+  await page.goto("./?lang=en#download");
+  await expect(page.locator("#download")).toContainText("npx @johnmorrisdotca/moji-editor");
 });
