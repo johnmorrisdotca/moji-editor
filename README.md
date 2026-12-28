@@ -118,6 +118,7 @@ Single keys work only when no text box has the focus. On systems other than a Ma
 | `Space` + drag / ドラッグ | Pan<br>画面の移動 |
 | `⇧` + drag / ドラッグ | A point level or upright; a handle at its angle<br>点は水平か垂直に、ハンドルは角度を保って移動 |
 | `⌘` + drag / ドラッグ | Both handles the same length<br>両側のハンドルを同じ長さに |
+| Click a letter in the preview / プレビューの文字をクリック | Edit that letter<br>その文字を編集する |
 | Drag an edge line / 端の線をドラッグ | Change that side space<br>その側の余白を変える |
 | `⌥` + drag / ドラッグ | No snapping<br>スナップせずに移動 |
 | Double-click / ダブルクリック | On a line, add a point; on a point, corner or smooth<br>線の上では点を追加、点の上では角の点と滑らかな点の切り替え |

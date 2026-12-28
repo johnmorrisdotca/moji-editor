@@ -3341,3 +3341,20 @@ test("space a glyph by dragging its edges and by typing sums", async ({ page }) 
   await right.press("Shift+ArrowUp");
   await expect(right).toHaveValue("56");
 });
+
+test("click a letter of the preview text to edit it, in that row's weight", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await page.locator("#preview-text").fill("HAM");
+  const picks = page.locator("#preview rect.pick");
+  await expect(picks).toHaveCount(6);
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "0048");
+  await page.locator('#preview rect.pick[data-k="004D"][data-w="Regular"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+004D");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "004D");
+  await page.locator('#preview rect.pick[data-k="0041"][data-w="Bold"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Bold");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-w", "Bold");
+  await shot(page, "53-preview-pick.png");
+});

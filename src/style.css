@@ -1066,6 +1066,19 @@ dialog {
   stroke-dasharray: 4 3;
   fill: rgb(23 102 194 / 0.08);
 }
+#preview g g {
+  pointer-events: none;
+}
+#preview rect.pick {
+  fill: transparent;
+  cursor: pointer;
+}
+#preview rect.pick:hover {
+  fill: rgb(23 102 194 / 8%);
+}
+#preview rect.pick.on {
+  fill: rgb(23 102 194 / 16%);
+}
 #preview path {
   stroke: currentColor;
   fill: none;

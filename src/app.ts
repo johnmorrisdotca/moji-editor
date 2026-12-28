@@ -1244,6 +1244,9 @@ function renderPreview() {
       }
       const m = M.docMetrics(gd);
       const fit = fitFor(w, k);
+      // A box behind each letter: it opens that letter, and shows which one is open.
+      if (ch.trim())
+        part += `<rect class="pick${k === key && w === weight ? " on" : ""}" data-k="${k}" data-w="${esc(w)}" x="${x}" y="${top}" width="${m.advance}" height="${rowH}"><title>Edit ${esc(ch)}</title></rect>`;
       part += `<g transform="translate(${x + m.shift} 0)${fit ? ` matrix(1 0 0 ${fit.sy} 0 ${fit.ty})` : ""}">${strokesMarkup(gd)}</g>`;
       x += m.advance;
     }
@@ -3521,6 +3524,13 @@ $("linked").addEventListener("change", () => {
   pushUndo();
   linked = want;
   touch();
+});
+$("preview").addEventListener("click", async (e) => {
+  const box = (e.target as Element).closest<SVGElement>("rect.pick");
+  const { k, w } = box?.dataset ?? {};
+  if (!k || !w) return;
+  if (k !== key) await openGlyph(k);
+  setWeight(w);
 });
 $("preview-text").addEventListener("input", () => {
   renderPreview();

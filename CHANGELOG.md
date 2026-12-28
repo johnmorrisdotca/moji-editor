@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Click a letter in the preview text to edit it, in the weight of that row. The letter being edited is marked there.
+- プレビューの文章の文字をクリックすると、その行の太さでその文字を編集できます。編集中の文字には印が付きます。
 - Drag the left edge line or the advance line on the canvas to space a glyph. The side space and advance boxes take sums such as 62+10 or +10, and =n for the same as another character.
 - キャンバスの左端の線か送り幅の線をドラッグして、字の左右の空きを調整できます。余白と送り幅の欄には、62+10 や +10 のような計算と、ほかの文字と同じ値にする =n を入れられます。
 - "Check" (C) rings what is hard to see by eye: an end that sticks out of the line it joins, strokes that nearly touch, lines nearly level or upright, and points nearly in one place. "To check" lists the glyphs that have such a mark.
