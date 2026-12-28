@@ -1,4 +1,5 @@
 import * as G from "./geometry.ts";
+import { marksOf } from "./marks.ts";
 import * as M from "./model.ts";
 import { type Drawing, type SheetInput, sheetSvg } from "./sheet.ts";
 
@@ -50,6 +51,7 @@ type FontDetail = {
     extremes?: boolean;
     centres?: boolean;
     names?: boolean;
+    marks?: boolean;
   };
   bold: M.BoldRule;
   compare: { set?: M.CompareSet } & Partial<Record<M.Extreme, string>>;
@@ -132,6 +134,9 @@ const differs = new Map<string, boolean>();
 let showExtremes = false;
 let showCentres = false;
 let showNames = true;
+let showMarks = true;
+/** Which glyphs of the grid have something to check, by weight and key, until that glyph is saved again. */
+const marked = new Map<string, boolean>();
 let compare: FontDetail["compare"] = {};
 let inkCache = new Map<string, G.Box | null>();
 /** The two drawings chosen for comparing, and, while they are on the canvas, how and what to go back to. */
@@ -392,6 +397,31 @@ function fitFor(w: string, k: string): Fit | null {
   return r && b ? M.boldFit(r, b, font.bold) : null;
 }
 
+/** True when a glyph, in the weight on the canvas, has something to check. */
+function hasMarks(k: string): boolean {
+  if (k === key && docs[weight]) return marksOf(stored(), font.upm).length > 0;
+  const at = `${weight}/${k}`;
+  let found = marked.get(at);
+  if (found === undefined) {
+    const d = effectiveDoc(weight, k);
+    found = Boolean(d && marksOf(d, font.upm).length);
+    marked.set(at, found);
+  }
+  return found;
+}
+
+/** A ring and a few words at each thing to check, where it is seen: found again for every drawing. */
+function marksMarkup(u: number): string {
+  if (!showMarks || font.mode !== "skeleton") return "";
+  const fit = fits[weight];
+  return marksOf(stored(), font.upm)
+    .map((m) => {
+      const [x, y] = [m.at.x, fit ? m.at.y * fit.sy + fit.ty : m.at.y];
+      return `<circle class="mark" data-mark="${m.kind}" cx="${x}" cy="${y}" r="${12 * u}"/><text class="mk" x="${x + 15 * u}" y="${y - 9 * u}" font-size="${11 * u}">${m.text}</text>`;
+    })
+    .join("");
+}
+
 function strokesMarkup(d: M.Doc): string {
   let out = "";
   for (const s of d.strokes) {
@@ -477,6 +507,7 @@ function sendSettings() {
       ...(showExtremes ? { extremes: true } : {}),
       ...(showCentres ? { centres: true } : {}),
       ...(showNames ? {} : { names: false }),
+      ...(showMarks ? {} : { marks: false }),
     },
     compare: Object.keys(compare).length || Object.keys(font.compare).length ? compare : undefined,
   });
@@ -1169,7 +1200,7 @@ function renderCanvas() {
       });
     });
   });
-  out += handles + points;
+  out += marksMarkup(u) + handles + points;
   if (drag?.kind === "marquee") {
     const m = drag;
     out += `<rect class="marquee" x="${Math.min(m.start.x, m.end.x)}" y="${Math.min(m.start.y, m.end.y)}" width="${Math.abs(m.end.x - m.start.x)}" height="${Math.abs(m.end.y - m.start.y)}"/>`;
@@ -1448,6 +1479,8 @@ function renderChrome() {
   $("raw-view").classList.toggle("on", rawView);
   $("view-rulers").classList.toggle("on", showRulers);
   $("view-centres").classList.toggle("on", showCentres);
+  $("view-marks").classList.toggle("on", showMarks);
+  $("view-marks").hidden = font.mode !== "skeleton";
   renderGuides();
   $("view-snap").classList.toggle("on", snap);
   $("ghost-behind").classList.toggle("on", ghostMode === "behind");
@@ -1605,6 +1638,7 @@ async function saveNow(note?: string) {
     );
     edits[`${k}-${w}`] = file;
     differs.delete(k);
+    marked.delete(`${w}/${k}`);
     const body = JSON.stringify(file);
     jobs.push(send("PUT", `/api/edits/${font.id}/${k}-${w}`, body));
   }
@@ -2169,7 +2203,11 @@ function renderGrid() {
   const present = new Set(font.chars.map((c) => block(c[0])));
   const names = ["All", ...["Latin", "Kana", "Other"].filter((b) => present.has(b) && present.size > 1), "Draft", "Confirmed"];
   if (font.mode === "skeleton" && font.weights.length > 1) names.push("Differ");
-  const hint: Record<string, string> = { Differ: "Glyphs whose weights are out of step: one weight changed and the other did not" };
+  if (font.mode === "skeleton") names.push("To check");
+  const hint: Record<string, string> = {
+    Differ: "Glyphs whose weights are out of step: one weight changed and the other did not",
+    "To check": "Glyphs with something to check in this weight: an end that sticks out, a near miss, a line or points nearly in place",
+  };
   $("filters").innerHTML = names
     .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}" title="${hint[n] ?? ""}">${n}</button>`)
     .join("");
@@ -2178,6 +2216,7 @@ function renderGrid() {
     if (filter === "Draft") return ["draft", "changed"].includes(stateOf(k));
     if (filter === "Confirmed") return ["confirmed", "changed"].includes(stateOf(k));
     if (filter === "Differ") return weightsDiffer(k);
+    if (filter === "To check") return hasMarks(k);
     return block(cp) === filter;
   });
   $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
@@ -2242,6 +2281,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   showExtremes = font.view.extremes ?? false;
   showCentres = font.view.centres ?? false;
   showNames = font.view.names ?? true;
+  showMarks = font.view.marks ?? true;
   compare = { ...font.compare };
   const other = localStorage.getItem(`moji-other-${id}`);
   const rulers = localStorage.getItem("moji-rulers");
@@ -2253,6 +2293,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
     localStorage.removeItem("moji-rulers");
   }
   differs.clear();
+  marked.clear();
   histories.clear();
   undoStack = [];
   redoStack = [];
@@ -2295,6 +2336,7 @@ function setWeight(w: string) {
   if (showBuilt) ensureOutlines(weight, [key]).then(renderCanvas);
   if (kept === null) fitView();
   else view.x = anchorX() + kept;
+  if (filter === "To check") renderGrid();
   renderAll();
 }
 
@@ -2911,6 +2953,7 @@ window.addEventListener("keydown", (e) => {
     saveSettings();
     renderAll();
   } else if (k === "b") toggleBuilt();
+  else if (k === "c") toggleMarks();
   else if (k === "s") {
     snap = !snap;
     renderInspector();
@@ -2942,6 +2985,14 @@ window.addEventListener("blur", () => holdSpace(false));
 function holdSpace(down: boolean) {
   if (spaceDown === down) return;
   spaceDown = down;
+  renderCanvas();
+  renderChrome();
+}
+
+function toggleMarks() {
+  if (font.mode !== "skeleton") return;
+  showMarks = !showMarks;
+  saveSettings();
   renderCanvas();
   renderChrome();
 }
@@ -3319,6 +3370,7 @@ async function revert() {
   dirty = false;
   await Promise.all(font.weights.map((w) => send("DELETE", `/api/edits/${font.id}/${key}-${w}`)));
   for (const w of font.weights) delete edits[`${key}-${w}`];
+  for (const w of font.weights) marked.delete(`${w}/${key}`);
   differs.delete(key);
   undoStack = [];
   redoStack = [];
@@ -3414,6 +3466,7 @@ $("view-fill").addEventListener("click", () => {
   renderAll();
 });
 $("view-built").addEventListener("click", toggleBuilt);
+$("view-marks").addEventListener("click", toggleMarks);
 $("view-centres").addEventListener("click", () => {
   showCentres = !showCentres;
   saveSettings();

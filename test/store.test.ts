@@ -135,7 +135,17 @@ describe("font.json", () => {
     expect(cleanFontJson({ view: { other: "" } })).toEqual({ font: { view: { other: "" } }, problems: [] });
     expect(
       cleanFontJson({
-        view: { ghosts: "sideways", other: 1, rulers: "off", shape: null, names: "<b>", zoom: 9, __proto__: { built: true }, guides: true },
+        view: {
+          ghosts: "sideways",
+          other: 1,
+          rulers: "off",
+          shape: null,
+          names: "<b>",
+          marks: "yes",
+          zoom: 9,
+          __proto__: { built: true },
+          guides: true,
+        },
       }),
     ).toEqual({ font: { view: { guides: true } }, problems: ["font.json: some of view was ignored"] });
     expect(cleanFontJson({ view: "all of it" })).toEqual({ font: { view: {} }, problems: ["font.json: some of view was ignored"] });
@@ -145,8 +155,8 @@ describe("font.json", () => {
 describe("what a glyph is measured against", () => {
   it("keeps a known set and single characters, and says it dropped the rest", () => {
     const good = { set: "kana", widest: "W", narrowest: "\u{20000}" };
-    expect(cleanFontJson({ compare: good, view: { extremes: true, centres: true, names: true } })).toEqual({
-      font: { compare: good, view: { extremes: true, centres: true, names: true } },
+    expect(cleanFontJson({ compare: good, view: { extremes: true, centres: true, names: true, marks: false } })).toEqual({
+      font: { compare: good, view: { extremes: true, centres: true, names: true, marks: false } },
       problems: [],
     });
     const hostile = { set: "__proto__", widest: "WW", tallest: 7, shortest: "x".repeat(100000), onload: "run()" };

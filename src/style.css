@@ -1151,6 +1151,15 @@ dialog {
 #canvas .vb text {
   fill: #9a3412;
 }
+#canvas circle.mark {
+  fill: none;
+  stroke: #c2410c;
+  stroke-width: 2;
+}
+#canvas text.mk {
+  fill: #9a3412;
+  font-weight: 600;
+}
 #canvas.filled > :not(.own, .ghost, .other, clipPath),
 #canvas.filled .cl,
 #canvas.filled.behind > .ghost,

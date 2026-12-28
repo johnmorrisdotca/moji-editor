@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- "Check" (C) rings what is hard to see by eye: an end that sticks out of the line it joins, strokes that nearly touch, lines nearly level or upright, and points nearly in one place. "To check" lists the glyphs that have such a mark.
+- 「Check」（C）は、目で見つけにくい所に丸を付けます。つながる線からはみ出した端、触れそうな線、ほぼ水平や垂直の線、ほとんど同じ位置の点です。「To check」で、印がある文字だけを一覧にできます。
 - Hold Space to see the letters filled, with no points, lines, guides or rulers.
 - Space を押している間、点、線、ガイド、ルーラーを消して、塗りつぶした文字を見られます。
 - The editor can run on a home server and be opened from the other devices in the house: set `MOJI_HOSTS` to the server's names or addresses. There is no password, so keep it off the internet.

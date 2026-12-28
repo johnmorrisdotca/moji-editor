@@ -3273,3 +3273,31 @@ test("holding Space shows the letters filled and nothing else", async ({ page })
   await expect(page.locator("#canvas path.cl").first()).toBeVisible();
   await expect(page.locator("#canvas .own")).toHaveCount(0);
 });
+
+test("Check rings the small slips, follows the edit, lists the glyphs and can be put away", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  const marks = page.locator("#canvas circle.mark");
+  await expect(marks).toHaveCount(0);
+  await tab(page, "Glyph");
+  await page.locator('[data-k="d:0"]').fill("M70 0 V700 M530 0 V700 M70 350 H612");
+  await page.locator('[data-k="d:0"]').blur();
+  await expect(marks).toHaveCount(1);
+  await expect(page.locator("#canvas text.mk")).toHaveText("end sticks out 12");
+  await shot(page, "51-check.png");
+  await page.locator("#filters").getByRole("button", { name: "To check" }).click();
+  await expect(page.locator('#grid .cell[title^="U+0048"]')).toBeVisible();
+  await expect(page.locator('#grid .cell[title^="U+0045"]')).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(marks).toHaveCount(0);
+  await expect(page.locator("#view-marks")).not.toHaveClass(/on/);
+  const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8"));
+  await expect.poll(() => kept().view?.marks).toBe(false);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await expect(marks).toHaveCount(0);
+  await page.locator("#view-marks").click();
+  await expect(marks).toHaveCount(1);
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#view-marks")).toBeHidden();
+});
