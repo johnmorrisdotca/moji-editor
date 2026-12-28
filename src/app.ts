@@ -1102,7 +1102,11 @@ function renderCanvas() {
   }
 
   const fit = fits[weight];
-  if (showFill) out += fit ? `<g transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(stored())}</g>` : strokesMarkup(d);
+  // Held Space shows the letters even when the shape is turned off.
+  if (showFill || spaceDown)
+    out += fit
+      ? `<g class="own" transform="matrix(1 0 0 ${fit.sy} 0 ${fit.ty})">${strokesMarkup(stored())}</g>`
+      : strokesMarkup(d).replaceAll('class="ink', 'class="own ink');
   out += otherLines;
   d.strokes.forEach((s, si) => {
     out += `<path class="cl${si === active || d.strokes.length === 1 ? "" : " dim"}" d="${G.serialisePath(s.contours)}"/>`;
@@ -1171,6 +1175,10 @@ function renderCanvas() {
     out += `<rect class="marquee" x="${Math.min(m.start.x, m.end.x)}" y="${Math.min(m.start.y, m.end.y)}" width="${Math.abs(m.end.x - m.start.x)}" height="${Math.abs(m.end.y - m.start.y)}"/>`;
   }
   if (showRulers) out += rulersMarkup(u, x0, y0, x1, y1);
+  // While Space is held only the letters are seen, filled, so that shapes and weights are judged without the workings.
+  svg.classList.toggle("filled", spaceDown);
+  svg.classList.toggle("behind", ghostMode === "behind");
+  svg.classList.toggle("over", otherMode === "over");
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.innerHTML = out;
   keepLabelsInside(u);
@@ -2919,19 +2927,24 @@ window.addEventListener("keydown", (e) => {
     renderCanvas();
   } else if (k === "=" || k === "+") zoom(0.8);
   else if (k === "-") zoom(1.25);
-  else if (k === " ") {
-    spaceDown = true;
-    renderChrome();
-  } else return;
+  else if (k === " ") holdSpace(true);
+  else return;
   e.preventDefault();
 });
 
 window.addEventListener("keyup", (e) => {
-  if (e.key === " ") {
-    spaceDown = false;
-    renderChrome();
-  }
+  if (e.key === " ") holdSpace(false);
 });
+// A key let go in another window is never heard of.
+window.addEventListener("blur", () => holdSpace(false));
+
+/** Space held: the letters filled with nothing else, and a drag moves the view. */
+function holdSpace(down: boolean) {
+  if (spaceDown === down) return;
+  spaceDown = down;
+  renderCanvas();
+  renderChrome();
+}
 
 function toggleBuilt() {
   showBuilt = !showBuilt;

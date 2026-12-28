@@ -1151,6 +1151,21 @@ dialog {
 #canvas .vb text {
   fill: #9a3412;
 }
+#canvas.filled > :not(.own, .ghost, .other, clipPath),
+#canvas.filled .cl,
+#canvas.filled.behind > .ghost,
+#canvas.filled.over > .other {
+  display: none;
+}
+#canvas.filled path.ink {
+  stroke: var(--ink);
+  stroke-opacity: 1;
+}
+#canvas.filled path.ink.filled {
+  fill: var(--ink);
+  fill-opacity: 1;
+  stroke: none;
+}
 
 #sheet {
   width: min(960px, calc(100vw - 24px));

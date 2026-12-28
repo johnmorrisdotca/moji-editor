@@ -3254,3 +3254,22 @@ test("the grid, the strip and the side bar draw a character from the saved work 
   await expect(drawn).toHaveCount(0);
   await expect(cell.locator("> span")).toHaveText("&");
 });
+
+test("holding Space shows the letters filled and nothing else", async ({ page }) => {
+  await openAmpersand(page);
+  await page.locator("#other").getByRole("button", { name: "Beside" }).click();
+  await expect(page.locator("#canvas g.other")).toHaveCount(2);
+  await page.keyboard.press("f");
+  await expect(page.locator("#canvas .own")).toHaveCount(0);
+  await page.keyboard.down("Space");
+  await expect(page.locator("#canvas")).toHaveClass(/filled/);
+  await expect(page.locator("#canvas path.own").first()).toHaveCSS("stroke", "rgb(16, 29, 41)");
+  await expect(page.locator("#canvas g.ghost path.ink").first()).toHaveCSS("stroke-opacity", "1");
+  for (const hidden of ["rect.pt, circle.pt", "path.cl", ".guide", ".metric", ".rulers"])
+    await expect(page.locator(`#canvas :is(${hidden})`).first()).toBeHidden();
+  await shot(page, "50-filled.png");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#canvas")).not.toHaveClass(/filled/);
+  await expect(page.locator("#canvas path.cl").first()).toBeVisible();
+  await expect(page.locator("#canvas .own")).toHaveCount(0);
+});
