@@ -49,6 +49,7 @@ type FontDetail = {
     raw?: boolean;
     extremes?: boolean;
     centres?: boolean;
+    names?: boolean;
   };
   bold: M.BoldRule;
   compare: { set?: M.CompareSet } & Partial<Record<M.Extreme, string>>;
@@ -130,6 +131,7 @@ let otherPlaced: { dx: number; doc: M.Doc; label: string } | null = null;
 const differs = new Map<string, boolean>();
 let showExtremes = false;
 let showCentres = false;
+let showNames = true;
 let compare: FontDetail["compare"] = {};
 let inkCache = new Map<string, G.Box | null>();
 /** The two drawings chosen for comparing, and, while they are on the canvas, how and what to go back to. */
@@ -474,6 +476,7 @@ function sendSettings() {
       raw: rawView,
       ...(showExtremes ? { extremes: true } : {}),
       ...(showCentres ? { centres: true } : {}),
+      ...(showNames ? {} : { names: false }),
     },
     compare: Object.keys(compare).length || Object.keys(font.compare).length ? compare : undefined,
   });
@@ -1216,6 +1219,19 @@ function renderPreview() {
   if (wanted.length) Promise.all(wanted.map(([w, keys]) => ensureOutlines(w, keys))).then(renderPreview);
 }
 
+/** What a symbol was last drawn from, so an unchanged one is left alone: nothing for a character with no saved work. */
+const drawnFrom = (k: string) => (k === key && dirty ? null : (edits[`${k}-${weight}`]?.savedAt ?? ""));
+
+/** A character in a line of text: drawn from the work on it when there is any, else from the built font file. */
+function symbol(k: string, char: string): string {
+  const d = drawnFrom(k) === "" ? null : effectiveDoc(weight, k);
+  if (!d) return esc(char);
+  const m = M.docMetrics(d);
+  const fit = fitFor(weight, k);
+  const size = `width:${m.advance / font.upm}em;height:${font.baseline / font.upm}em`;
+  return `<svg class="symbol" viewBox="0 0 ${m.advance} ${font.baseline}" style="${size}" aria-hidden="true"><g transform="translate(${m.shift} 0)${fit ? ` matrix(1 0 0 ${fit.sy} 0 ${fit.ty})` : ""}">${strokesMarkup(d)}</g></svg><span class="spoken">${esc(char)}</span>`;
+}
+
 function numField(k: string, label: string, value: number | string, attrs = ""): string {
   return `<label>${label}<input type="number" step="any" data-k="${k}" value="${value}" ${attrs}/></label>`;
 }
@@ -1277,6 +1293,9 @@ function pairHtml(two: NonNullable<ReturnType<typeof pair>>): string {
   return out + alignRow();
 }
 
+const SHAPE_BUTTON =
+  '<button type="button" data-a="del-shape" title="Delete all of the shape or line the selection is part of (Shift and Delete)">Delete whole shape</button>';
+
 function selectionHtml(): string {
   const d = doc();
   const two = pair();
@@ -1294,7 +1313,7 @@ function selectionHtml(): string {
     out += `<div class="fields">Typing moves the <div class="group"><button type="button" data-a="pivot-start" class="${pivotEnd ? "" : "on"}">end point</button><button type="button" data-a="pivot-end" class="${pivotEnd ? "on" : ""}">start point</button></div></div>`;
     out += `<div class="fields"><button type="button" data-a="line" ${line ? "disabled" : ""}>Make straight</button><button type="button" data-a="curve" ${line ? "" : "disabled"}>Make curved</button><button type="button" data-a="add-mid">Add a point</button></div>`;
     out += `<div class="note">0° is level, 90° is upright; angles run 0 to 180.</div>`;
-    out += `<div class="fields">End points${a.locked || b.locked ? ` (${a.locked && b.locked ? "both" : "one"} locked)` : ""} ${lockButtons()}</div>`;
+    out += `<div class="fields">End points${a.locked || b.locked ? ` (${a.locked && b.locked ? "both" : "one"} locked)` : ""} ${lockButtons()}${SHAPE_BUTTON}</div>`;
     out += alignRow();
     return out;
   }
@@ -1313,11 +1332,11 @@ function selectionHtml(): string {
       ? `Give both handles the length of the ${sel.handle ? "selected" : "longer"} one`
       : "Only for a smooth point with two handles";
     out += `<div class="fields" title="${why}"><button type="button" data-a="even" ${evenable ? "" : "disabled"}>Even handles</button><label><input type="checkbox" data-k="keep-even" ${n.even ? "checked" : ""} ${evenable ? "" : "disabled"}/>Keep handles even</label></div>`;
-    out += `<div class="fields"><button type="button" data-a="del" ${n.locked ? "disabled" : ""}>Delete point</button>${lockButtons()}${n.locked ? '<span class="note">Locked: only its handles move.</span>' : ""}</div>`;
+    out += `<div class="fields"><button type="button" data-a="del" ${n.locked ? "disabled" : ""}>Delete point</button>${SHAPE_BUTTON}${lockButtons()}${n.locked ? '<span class="note">Locked: only its handles move.</span>' : ""}</div>`;
     return out;
   }
   if (sel.nodes.length > 1) {
-    let out = `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button>${lockButtons()}</div>`;
+    let out = `<div class="fields"><b>${sel.nodes.length} points</b><button type="button" data-a="del">Delete points</button>${SHAPE_BUTTON}${lockButtons()}</div>`;
     const loose = looseNodes();
     if (loose.length === 2) {
       const [a, b] = loose as [G.Node, G.Node];
@@ -1340,7 +1359,7 @@ function renderInspector() {
   const own = Number.parseInt(key, 16);
   const also = cps.filter((c) => c !== own);
   const m = M.docMetrics(d);
-  let info = `<div class="row"><div class="big" style="font-family:'${fontFamily(weight)}'">${esc(String.fromCodePoint(own))}</div><div><b>U+${key}</b> · ${esc(font.name)} ${esc(weight)} · ${d.mode === "skeleton" ? "centre lines" : "outline"}`;
+  let info = `<div class="row"><div class="big" style="font-family:'${fontFamily(weight)}'">${symbol(key, String.fromCodePoint(own))}</div><div><b>U+${key}</b> · ${esc(font.name)} ${esc(weight)} · ${d.mode === "skeleton" ? "centre lines" : "outline"}`;
   if (also.length)
     info += `<div class="note">Also used for ${also
       .slice(0, 6)
@@ -1469,7 +1488,7 @@ function renderChrome() {
   $("set").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   $("set").innerHTML =
     set.length > 1
-      ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="${locks[m.key] && m.key !== key ? `${esc(m.char)} is a locked reference: unlock it in the Ghosts tab to edit it` : `Edit ${esc(m.char)}; the others stay as ghosts`}">${esc(m.char)}${locks[m.key] && m.key !== key ? "<small> locked</small>" : ""}</button>`).join("")}<kbd>]</kbd>`
+      ? `<kbd>[</kbd>${set.map((m) => `<button type="button" data-step="${m.key}" class="${m.key === key ? "on" : ""}" title="${locks[m.key] && m.key !== key ? `${esc(m.char)} is a locked reference: unlock it in the Ghosts tab to edit it` : `Edit ${esc(m.char)}; the others stay as ghosts`}">${symbol(m.key, m.char)}${locks[m.key] && m.key !== key ? "<small> locked</small>" : ""}</button>`).join("")}<kbd>]</kbd>`
       : "";
   const chip = $("set").querySelector(".on")?.getBoundingClientRect();
   const strip = $("set").getBoundingClientRect();
@@ -1477,6 +1496,13 @@ function renderChrome() {
   else if (chip && chip.right > strip.right) $("set").scrollLeft += chip.right - strip.right;
   for (const c of $("grid").querySelectorAll<HTMLElement>(".cell")) {
     const state = stateOf(c.dataset.key as string);
+    const from = drawnFrom(c.dataset.key as string);
+    const stamp = from ? `${weight} ${from}` : from;
+    if (stamp === null || c.dataset.drawn !== stamp) {
+      const face = c.firstElementChild as HTMLElement;
+      face.innerHTML = symbol(c.dataset.key as string, face.textContent as string);
+      c.dataset.drawn = stamp ?? "now";
+    }
     c.classList.toggle("on", c.dataset.key === key);
     c.classList.toggle("edited", state === "draft" || state === "changed");
     c.classList.toggle("confirmed", state === "confirmed" || state === "changed");
@@ -2149,8 +2175,14 @@ function renderGrid() {
   $("grid").style.fontFamily = `'${fontFamily(weight)}', system-ui`;
   $("grid").innerHTML = shown
     .filter(([cp]) => cp > 0x20 && cp !== 0xa0 && cp !== 0x3000)
-    .map(([cp, k]) => `<button type="button" class="cell" data-key="${k}" title="U+${hex(cp)}">${esc(String.fromCodePoint(cp))}</button>`)
+    .map(
+      ([cp, k]) =>
+        `<button type="button" class="cell" data-key="${k}" data-drawn="" title="U+${hex(cp)}"><span>${esc(String.fromCodePoint(cp))}</span>${showNames ? `<small aria-hidden="true">${esc(String.fromCodePoint(cp))}</small>` : ""}</button>`,
+    )
     .join("");
+  $("grid").classList.toggle("named", showNames);
+  $("view-names").classList.toggle("on", showNames);
+  $("view-names").setAttribute("aria-pressed", String(showNames));
 }
 
 async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
@@ -2201,6 +2233,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   rawView = font.view.raw ?? false;
   showExtremes = font.view.extremes ?? false;
   showCentres = font.view.centres ?? false;
+  showNames = font.view.names ?? true;
   compare = { ...font.compare };
   const other = localStorage.getItem(`moji-other-${id}`);
   const rulers = localStorage.getItem("moji-rulers");
@@ -2662,6 +2695,8 @@ svg.addEventListener("pointerup", (e) => {
         });
       });
     });
+    if (Math.hypot(x1 - x0, y1 - y0) < 3 * unit())
+      for (const ref of shapeAt(dr.start)) if (!found.some((q) => sameRef(q, ref))) found.push(ref);
     sel = { nodes: found, seg: null, handle: null };
   } else if ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved) {
     pushUndo(dr.before);
@@ -2724,6 +2759,49 @@ function deleteSelected() {
   const order = free.sort((a, b) => b.s - a.s || b.c - a.c || b.n - a.n);
   for (const r of order) G.deleteNode(contourAt(r), r.n);
   for (const s of d.strokes) s.contours = s.contours.filter((c) => c.nodes.length > 1 || c.nodes.some((n) => n.locked));
+  sel = { nodes: [], seg: null, handle: null };
+  pen = null;
+  touch();
+}
+
+/** Every contour the selection touches, once each, the last one first. */
+const touched = () =>
+  [...new Map(sel.nodes.map((r) => [`${r.s}:${r.c}`, { s: r.s, c: r.c }])).values()].sort((a, b) => b.s - a.s || b.c - a.c);
+
+/** Only filled shapes are selected, each with all of its points. */
+const wholeDots = () =>
+  touched().every((r) => !doc().strokes[r.s]?.width) && sel.nodes.length === touched().reduce((n, r) => n + contourAt(r).nodes.length, 0);
+
+/** The points of the smallest filled shape a point is inside. */
+function shapeAt(p: G.Pt): Ref[] {
+  let refs: Ref[] = [];
+  let least = Number.POSITIVE_INFINITY;
+  const probe = document.createElement("canvas").getContext("2d");
+  for (const [s, stroke] of doc().strokes.entries()) {
+    if (stroke.width) continue;
+    for (const [c, contour] of stroke.contours.entries()) {
+      if (!contour.closed) continue;
+      if (!probe?.isPointInPath(new Path2D(G.serialisePath([contour])), p.x, p.y)) continue;
+      const [xs, ys] = [contour.nodes.map((n) => n.x), contour.nodes.map((n) => n.y)];
+      const size = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+      if (size >= least) continue;
+      least = size;
+      refs = contour.nodes.map((_, n) => ({ s, c, n }));
+    }
+  }
+  return refs;
+}
+
+function deleteShapes() {
+  const gone = touched();
+  if (!gone.length) return;
+  if (gone.some((r) => contourAt(r).nodes.some((n) => n.locked)))
+    return say("This shape has locked points: unlock them before deleting it.");
+  pushUndo();
+  const d = doc();
+  for (const r of gone) d.strokes[r.s]?.contours.splice(r.c, 1);
+  if (d.mode === "skeleton") d.strokes = d.strokes.filter((s, i) => s.contours.length || !gone.some((r) => r.s === i));
+  active = Math.max(0, Math.min(active, d.strokes.length - 1));
   sel = { nodes: [], seg: null, handle: null };
   pen = null;
   touch();
@@ -2805,8 +2883,11 @@ window.addEventListener("keydown", (e) => {
   else if (k === "ArrowRight") nudge(step, 0);
   else if (k === "ArrowUp") nudge(0, -step);
   else if (k === "ArrowDown") nudge(0, step);
-  else if (k === "Backspace" || k === "Delete") sel.nodes.length ? deleteSelected() : removeGuide(pickedGuide());
-  else if (k === "v") setTool("select");
+  else if (k === "Backspace" || k === "Delete") {
+    if (!sel.nodes.length) removeGuide(pickedGuide());
+    else if (e.shiftKey || wholeDots()) deleteShapes();
+    else deleteSelected();
+  } else if (k === "v") setTool("select");
   else if (k === "p") setTool("pen");
   else if (k === "Escape" || k === "Enter") {
     if (tool === "pen") setTool("select");
@@ -3116,6 +3197,7 @@ function action(a: string) {
     return touch();
   }
   if (a === "del") return deleteSelected();
+  if (a === "del-shape") return deleteShapes();
   if (name === "del-stroke" && d.strokes[i]?.contours.some((c) => c.nodes.some((n) => n.locked)))
     return say("This line has locked points: unlock them before deleting the line.");
   if ((a === "lock" || a === "unlock") && sel.nodes.length) G.setLocked(sel.nodes.map(nodeAt), a === "lock");
@@ -3323,6 +3405,12 @@ $("view-centres").addEventListener("click", () => {
   showCentres = !showCentres;
   saveSettings();
   renderAll();
+});
+$("view-names").addEventListener("click", () => {
+  showNames = !showNames;
+  saveSettings();
+  renderGrid();
+  renderChrome();
 });
 $("view-snap").addEventListener("click", () => {
   snap = !snap;

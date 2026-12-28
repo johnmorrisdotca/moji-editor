@@ -8,3 +8,5 @@
 - エディターの最初の版です。フォルダーや git のアドレスから自分のフォントを開き、ルーラー、ガイド、スナップを使って、文字ごとに中心線や輪郭を直せます。版に名前を付けて残し、決定版を選び、版どうしを比べられます。見本の文字を固定して参考にしたり、見比べ用の画像を保存したりもできます。作業内容は、それぞれのフォントのリポジトリに保存します。
 - A public site: a home page, the editor itself running in the browser on the Asanova font with nothing to install, a download of the changes made there, and these guides as a documentation site.
 - 公開サイトができました。ホームページ、インストールせずにブラウザーで使える、Asanova フォントを開いたエディター、そこで変更した内容のダウンロード、ガイドをまとめたドキュメントサイトがあります。
+- Each symbol in the grid has under it the character it stands for; "Letter labels" hides them. A click inside a dot or filled shape selects all of it, and a whole shape or line can be deleted at once.
+- 一覧の記号の下に、対応する文字が表示されるようになりました。「Letter labels」（文字の表示）で隠せます。丸などの塗りつぶした形は、内側をクリックすると全体が選ばれます。形や線を丸ごと削除することもできます。

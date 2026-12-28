@@ -192,6 +192,43 @@ main {
   position: relative;
   overflow: hidden;
 }
+#view-names {
+  flex: none;
+  align-self: start;
+}
+#grid.named {
+  grid-auto-rows: 46px;
+}
+.symbol {
+  overflow: visible;
+  vertical-align: baseline;
+}
+.symbol .ink {
+  fill: none;
+  stroke: currentColor;
+}
+.symbol .ink.filled {
+  fill: currentColor;
+  stroke: none;
+}
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.cell small {
+  display: block;
+  margin-top: 4px;
+  font:
+    600 12px / 1 system-ui,
+    sans-serif;
+  color: #5b6670;
+}
+.cell.on small {
+  color: inherit;
+}
 .cell.edited::after {
   content: "";
   position: absolute;
@@ -351,6 +388,9 @@ main {
 }
 #set > * {
   flex: none;
+}
+#set small {
+  font-family: system-ui, sans-serif;
 }
 #set:empty,
 #other:empty {

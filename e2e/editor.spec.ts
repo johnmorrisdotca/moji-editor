@@ -289,6 +289,7 @@ test("line up two selected points, handles and all, in one undo step", async ({ 
   await expect(page.locator("#sel")).toContainText("2 points");
   await expect(page.locator("#sel").getByRole("button")).toHaveText([
     "Delete points",
+    "Delete whole shape",
     "Lock",
     "Top",
     "Middle",
@@ -350,6 +351,7 @@ test("a locked point keeps its place while its handles and its neighbours move",
   await expect(page.locator("#sel")).toContainText("2 points");
   await expect(page.locator("#sel").getByRole("button")).toHaveText([
     "Delete points",
+    "Delete whole shape",
     "Lock",
     "Unlock",
     "Top",
@@ -819,10 +821,10 @@ test("tag versions of a glyph, confirm one as final, start again from another, a
   await page.keyboard.press("Escape");
   await shot(page, "19-versions-draft-and-confirmed.png");
   await page.locator("#filters").getByRole("button", { name: "Confirmed" }).click();
-  await expect(page.locator("#grid .cell").first()).toHaveText("&");
+  await expect(page.locator("#grid .cell > span").first()).toHaveText("&");
   await expect(page.locator("#grid .cell:not(.confirmed)")).toHaveCount(0);
   await page.locator("#filters").getByRole("button", { name: "Draft" }).click();
-  await expect(page.locator("#grid .cell").first()).toHaveText("2");
+  await expect(page.locator("#grid .cell > span").first()).toHaveText("2");
   await expect(page.locator("#grid .cell:not(.edited)")).toHaveCount(0);
   await page.locator("#filters").getByRole("button", { name: "All" }).click();
 
@@ -1696,7 +1698,7 @@ test("the other weight: shown over or beside, said when the two are out of step,
   await expect(line).toHaveClass(/apart/);
   await expect(cell("0045")).toHaveClass(/differ/);
   await page.locator("#filters").getByRole("button", { name: "Differ" }).click();
-  await expect(page.locator("#grid .cell").first()).toHaveText("E");
+  await expect(page.locator("#grid .cell > span").first()).toHaveText("E");
   await expect(page.locator('#grid .cell:not([data-key="0045"])')).toHaveCount(0);
   await page.locator("#filters").getByRole("button", { name: "All" }).click();
 
@@ -3153,4 +3155,102 @@ test("a save that finishes late does not take the place of what was said since",
   await page.keyboard.press("Escape");
   await expect(page.locator("#notice")).toBeHidden();
   await expect(page.locator("#status")).toContainText("Saved");
+});
+
+test("the grid shows the letter under each symbol until told not to, and remembers it with the font", async ({ page }) => {
+  await openAmpersand(page);
+  const button = page.locator("#view-names");
+  const label = page.locator('#grid .cell[title="U+0048"] small');
+  await expect(label).toHaveText("H");
+  await expect(label).toBeVisible();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await label.evaluate((e) => getComputedStyle(e).fontFamily)).toContain("system-ui");
+  const fits = await label.evaluate((e) => {
+    const [a, b] = [e.getBoundingClientRect(), (e.parentElement as HTMLElement).getBoundingClientRect()];
+    return a.top > b.top && a.bottom <= b.bottom;
+  });
+  expect(fits).toBe(true);
+  const json = join(folder("sample-lines"), "font.json");
+  await button.click();
+  await expect(label).toHaveCount(0);
+  await expect.poll(() => JSON.parse(readFileSync(json, "utf8")).view?.names).toBe(false);
+  await page.reload();
+  await expect(page.locator('#grid .cell[title="U+0048"]')).toBeVisible();
+  await expect(label).toHaveCount(0);
+  await button.click();
+  await expect(label).toHaveText("H");
+});
+
+test("a dot is selected by a click inside it and deleted whole, and a bar with Shift and Delete", async ({ page }) => {
+  const file = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(file, "utf8");
+  const lines = JSON.parse(before);
+  const dot = "M270 70 C270 108 238 140 200 140 C162 140 130 108 130 70 C130 32 162 0 200 0 C238 0 270 32 270 70 Z";
+  lines.weights.Regular.glyphs.uni0048.strokes = [
+    { d: "M0 0 V700", weight: 120, gain: null, width: 120, trim: null, m: null },
+    { d: dot, weight: 0, gain: null, width: 0, trim: null, m: null },
+    { d: dot.replace(/(\d+) (\d+)/g, (_, x, y) => `${x} ${Number(y) + 560}`), weight: 0, gain: null, width: 0, trim: null, m: null },
+  ];
+  writeFileSync(file, JSON.stringify(lines));
+  try {
+    await page.goto("/#sample-lines/Regular/0048");
+    await expect(page.locator("#glyph-title")).toContainText("U+0048");
+    const rows = page.locator("#strokes .stroke");
+    await expect(rows).toHaveCount(3);
+
+    await clickOn(page, 200, 70);
+    await expect(page.locator("#sel")).toContainText("4 points");
+    await page.keyboard.press("Delete");
+    await expect(rows).toHaveCount(2);
+    expect(await path(page, 1)).toContain("630");
+    await page.locator("#undo").click();
+    await expect(rows).toHaveCount(3);
+
+    await clickOn(page, 270, 70);
+    await expect(page.locator("#sel")).toContainText("Delete point");
+    await page.locator('[data-a="del-shape"]').click();
+    await expect(rows).toHaveCount(2);
+
+    await clickOn(page, 270, 630);
+    await page.keyboard.press("l");
+    await page.keyboard.press("Shift+Delete");
+    await expect(page.locator("#notice")).toContainText("locked points");
+    await expect(rows).toHaveCount(2);
+    await page.keyboard.press("l");
+
+    await clickOn(page, 0, 350);
+    await page.keyboard.press("Shift+Delete");
+    await expect(rows).toHaveCount(1);
+    await expect(page.locator("#status")).toContainText("Saved");
+    const saved = JSON.parse(readFileSync(join(KEPT, "0048-Regular.json"), "utf8"));
+    expect(saved.strokes).toHaveLength(1);
+    expect(saved.strokes[0].width).toBe(0);
+  } finally {
+    writeFileSync(file, before);
+  }
+});
+
+test("the grid, the strip and the side bar draw a character from the saved work on it, not from the built font", async ({ page }) => {
+  await openAmpersand(page);
+  const cell = page.locator('#grid .cell[title="U+0026"]');
+  const drawn = cell.locator("svg.symbol path.ink");
+  await expect(drawn).toHaveCount(0);
+  await dragOn(page, [707, 653], [720, 640]);
+  await expect(drawn.first()).toHaveAttribute("d", /720 640/);
+  await expect(page.locator("#set button.on svg.symbol path.ink").first()).toHaveAttribute("d", /720 640/);
+  await expect(page.locator("#glyph-info .big svg.symbol path.ink").first()).toHaveAttribute("d", /720 640/);
+  await expect(page.locator("#status")).toContainText("Saved");
+
+  await page.reload();
+  await expect(drawn.first()).toHaveAttribute("d", /720 640/);
+  await expect(cell.locator("> span")).toHaveText("&");
+  await expect(page.locator('#grid .cell[title="U+0048"] svg')).toHaveCount(0);
+  await page.locator('#grid .cell[title="U+0048"]').click();
+  await expect(drawn.first()).toHaveAttribute("d", /720 640/);
+
+  await cell.click();
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#revert").click();
+  await expect(drawn).toHaveCount(0);
+  await expect(cell.locator("> span")).toHaveText("&");
 });
