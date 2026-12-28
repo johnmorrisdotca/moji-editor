@@ -551,14 +551,16 @@ export function writeSettings(font: Font, places: Places, body: unknown): void {
 /**
  * True when a request is one the editor's own page can have made. Every request must name this server as its host, so
  * a page elsewhere cannot reach it under another name. A request that changes something must also not come from
- * another site: its Origin, when there is one, is this server, and the browser does not mark it as cross-site.
+ * another site: its Origin, when there is one, is this server, and the browser does not mark it as cross-site. `more`
+ * holds the other names a home server answers to.
  */
 export function ownRequest(
   headers: { host?: string; origin?: string; "sec-fetch-site"?: string | string[] },
   port: number,
   changes: boolean,
+  more: readonly string[] = [],
 ): boolean {
-  const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
+  const hosts = [`localhost:${port}`, `127.0.0.1:${port}`, ...more.map((name) => `${name}:${port}`)];
   if (!hosts.includes(headers.host ?? "")) return false;
   if (!changes) return true;
   if (headers.origin !== undefined && !hosts.some((h) => headers.origin === `http://${h}`)) return false;
