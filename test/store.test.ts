@@ -464,16 +464,20 @@ describe("guides and versions through the folder", () => {
     const filesOfPair = () => [first, second].map((path) => readFileSync(path, "utf8"));
     const before = filesOfPair();
     const next = glyph("M0 0L20 20");
-    vi.mocked(renameSync).mockImplementationOnce(fs.renameSync).mockImplementationOnce(() => {
-      expect(JSON.parse(readFileSync(first, "utf8"))).toEqual(next);
-      throw new Error("second file blocked");
-    });
+    vi.mocked(renameSync)
+      .mockImplementationOnce(fs.renameSync)
+      .mockImplementationOnce(() => {
+        expect(JSON.parse(readFileSync(first, "utf8"))).toEqual(next);
+        throw new Error("second file blocked");
+      });
     expect(() => writeGlyph(f, places, upper, next, { key: lower, body: { ...next, codepoint: "0061" } })).toThrow("second file blocked");
     expect(filesOfPair()).toEqual(before);
-    vi.mocked(rmSync).mockImplementationOnce(fs.rmSync).mockImplementationOnce(() => {
-      expect(existsSync(first)).toBe(false);
-      throw new Error("second file blocked");
-    });
+    vi.mocked(rmSync)
+      .mockImplementationOnce(fs.rmSync)
+      .mockImplementationOnce(() => {
+        expect(existsSync(first)).toBe(false);
+        throw new Error("second file blocked");
+      });
     expect(() => removeGlyph(f, places, upper, lower)).toThrow("second file blocked");
     expect(filesOfPair()).toEqual(before);
   });

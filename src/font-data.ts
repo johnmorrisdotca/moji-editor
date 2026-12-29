@@ -154,7 +154,7 @@ export function detailOf<T extends object>(
     const keyOfName = (name: string) => (name === "space" ? "0020" : name.startsWith("uni") ? name.slice(3) : null);
     const glyphs: Record<string, Record<string, unknown>> = {};
     const cmap: Record<string, Record<string, string>> = {};
-    let chars: [number, string][] = [];
+    const chars: [number, string][] = [];
     for (const w of weights) {
       const src = found.lines.weights[w];
       if (!src) continue;
