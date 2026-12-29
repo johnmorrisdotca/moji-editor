@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 - When a capital and its small letter match in every weight, the grid shows them once under the capital. Search for either one. Saving, confirming and reverting work on both.
 - 大文字と小文字の字形と幅がどの太さでも同じなら、文字の一覧には大文字だけが並びます。どちらでも検索でき、保存、決定、変更の破棄は両方に反映されます。
 
