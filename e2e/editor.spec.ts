@@ -2689,6 +2689,71 @@ test("the page fits a wide window and a phone's", async ({ page }) => {
   }
 });
 
+test("a pair keeps its own drawing, guide and ghost lock when its glyph name belongs to another letter", async ({ page }) => {
+  const dir = folder("sample-lines");
+  const lines = join(dir, "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  for (const w of ["Regular", "Bold"]) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0061 = { ...glyphs.uni0045, char: "a" };
+    cmap["0041"] = "uni0061";
+    cmap["0061"] = "uni0061";
+    cmap["0042"] = "uni0041";
+  }
+  const settings = join(dir, "font.json");
+  const base = JSON.parse(readFileSync(settings, "utf8"));
+  const view = { locks: { "0061": [200, 300] } };
+  const guides = [{ id: "old", axis: "y", at: 123, glyph: "0061" }];
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    writeFileSync(settings, JSON.stringify({ ...base, references: "a", view }));
+    writeFileSync(join(dir, "guides.json"), JSON.stringify({ guides }));
+    await page.goto("/#sample-lines/Regular/0042");
+    await expect(page.locator("#glyph-title")).toContainText("U+0042");
+    await expect(page.locator("#canvas g.ghost.locked")).toHaveAttribute("transform", "translate(200 300)");
+    await tab(page, "Glyph");
+    expect(await path(page)).toBe(data.weights.Regular.glyphs.uni0041.strokes[0].d);
+    await page.locator("#search").fill("a");
+    await expect(page.locator("#glyph-title")).toContainText("U+0041");
+    expect(await path(page)).toBe(data.weights.Regular.glyphs.uni0061.strokes[0].d);
+    await expect(page.locator("#guide-list button")).toHaveText("level 123 · only A");
+  } finally {
+    writeFileSync(lines, before);
+  }
+});
+
+test("losing a weight cannot turn a single-letter save or revert into a pair", async ({ page }) => {
+  const lines = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  for (const w of ["Regular", "Bold"]) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0061 = { ...glyphs[w === "Regular" ? "uni0041" : "uni0045"], char: "a" };
+    cmap["0061"] = "uni0061";
+  }
+  const bold = join(root("sample-lines"), "fonts", "SampleLines-Bold.otf");
+  const url = "/api/edits/sample-lines/0041-Regular?pair=";
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    await page.goto("/#sample-lines/Regular/0041");
+    await expect(page.locator('#grid .cell[title="U+0061"]')).toHaveCount(1);
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect(page.locator("#status")).toContainText("Saved");
+    const saved = files(KEPT);
+    renameSync(bold, `${bold}.away`);
+    expect((await page.request.put(url, { data: { format: "moji-editor/1" } })).status()).toBe(409);
+    expect((await page.request.delete(url)).status()).toBe(409);
+    expect(files(KEPT)).toEqual(saved);
+  } finally {
+    if (existsSync(`${bold}.away`)) renameSync(`${bold}.away`, bold);
+    writeFileSync(lines, before);
+  }
+});
+
 test("a capital and small letter share one draft, one set of versions and one place in the grid", async ({ page }) => {
   const lines = join(folder("sample-lines"), "centre-lines.json");
   const before = readFileSync(lines, "utf8");
@@ -3202,6 +3267,67 @@ test("make a comparison sheet, save it in the font's folder without writing over
   expect(await page.locator("#canvas").boundingBox()).toEqual(canvas);
   rmSync(sheets, { recursive: true, force: true });
   expect(errors).toEqual([]);
+});
+
+test("a failed revert keeps the unsaved edit even when one weight was already removed", async ({ page }) => {
+  await openAmpersand(page);
+  await tab(page, "Glyph");
+  const advance = page.locator('[data-k="advance"]');
+  await advance.fill("900");
+  await advance.press("Enter");
+  await expect(page.locator("#status")).toContainText("Saved");
+  const bold = join(KEPT, "0026-Bold.json");
+  rmSync(bold);
+  mkdirSync(bold);
+  page.once("dialog", (d) => d.accept());
+  await advance.evaluate((input: HTMLInputElement) => {
+    input.value = "901";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    document.getElementById("revert")?.click();
+  });
+  await expect(page.locator("#status")).toContainText("Could not revert");
+  expect(existsSync(join(KEPT, "0026-Regular.json"))).toBe(false);
+  rmSync(bold, { recursive: true });
+  await page.locator("#search").fill("A");
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
+  for (const w of ["Regular", "Bold"]) {
+    expect(JSON.parse(readFileSync(join(KEPT, `0026-${w}.json`), "utf8")).advance).toBe(901);
+  }
+});
+
+test("closing sends the newest edit while the first save is still on its way", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  let delayed = false;
+  await page.route("**/api/edits/sample-lines/0026-Regular*", async (route) => {
+    if (!delayed) {
+      delayed = true;
+      await held;
+    }
+    await route.continue();
+  });
+  try {
+    await openAmpersand(page);
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect.poll(() => delayed).toBe(true);
+    await advance.evaluate((input: HTMLInputElement) => {
+      input.value = "901";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      window.dispatchEvent(new Event("beforeunload"));
+    });
+    await expect(page.locator("#status")).toContainText("Saved");
+    const late = page.waitForResponse((r) => r.url().includes("0026-Regular") && r.status() === 409);
+    release();
+    await late;
+    expect(JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8")).advance).toBe(901);
+  } finally {
+    release();
+  }
 });
 
 test("a save that finishes late does not take the place of what was said since", async ({ page }) => {

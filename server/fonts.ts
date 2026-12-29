@@ -161,7 +161,7 @@ export function otherFile(f: Font, places: Places, key: string, body?: unknown) 
   const found = centreLines(f, places);
   const hasLines = weights.some((w) => Object.keys(found?.lines.weights[w]?.cmap ?? {}).length);
   const pairs = casePairs(weights, hasLines ? found : null, (w) => load(f, w), cp >= 97 ? cp - 32 : cp);
-  return pairedEdit(key, pairs, body);
+  return pairedEdit(key, pairs, body, found);
 }
 
 /** Outlines of glyphs in editor space: y grows downwards and the cap height is at 0. */

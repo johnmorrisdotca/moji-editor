@@ -62,7 +62,7 @@ const fonts = () => {
 };
 
 const loaded = new Map<string, Promise<Loaded>>();
-const pairs = new Map<string, Record<string, string>>();
+const pairs = new Map<string, { pairs: Record<string, string>; found: Found | null }>();
 
 function load(f: Here, weight: string): Promise<Loaded> {
   const id = `${f.id}/${weight}`;
@@ -74,7 +74,9 @@ function load(f: Here, weight: string): Promise<Loaded> {
         return r.arrayBuffer();
       })
       .then(parseFont);
-    hit.catch(() => loaded.delete(id));
+    hit.catch(() => {
+      if (loaded.get(id) === hit) loaded.delete(id);
+    });
     loaded.set(id, hit);
   }
   return hit;
@@ -128,12 +130,14 @@ const storeNote = async (f: Here) => ({ kind: "browser", where: "moji-editor", m
 
 async function detail(f: Here) {
   const weights = Object.keys(f.weights);
-  const files = await Promise.all(weights.map((w) => load(f, w)));
+  const pending = weights.map((w) => load(f, w));
+  const files = await Promise.all(pending);
   const problems = keeps ? [] : ["this browser will not keep anything, so your changes are lost when the page closes"];
   const said = { store: await storeNote(f), problems, script: null };
   const source = described(f, await fontJson(f));
-  const d = detailOf(source, weights, files[0] as Loaded, await centreLines(f), said, (w) => files[weights.indexOf(w)] ?? null);
-  pairs.set(f.id, d.pairs);
+  const found = await centreLines(f);
+  const d = detailOf(source, weights, files[0] as Loaded, found, said, (w) => files[weights.indexOf(w)] ?? null);
+  if (loaded.get(`${f.id}/${weights[0]}`) === pending[0]) pairs.set(f.id, { pairs: d.pairs, found });
   return { ...d, files: f.weights };
 }
 
@@ -241,6 +245,8 @@ async function api(method: string, parts: string[], query: URLSearchParams, body
   if (parts[0] === "list" && parts.length === 2 && method === "DELETE" && !f.fixed) {
     await kept.remove(`font:${f.id}`);
     own = own.filter((x) => x.id !== f.id);
+    for (const w of Object.keys(f.weights)) loaded.delete(`${f.id}/${w}`);
+    pairs.delete(f.id);
     held = null;
     return { removed: f.id, left: "your computer" };
   }
@@ -257,7 +263,9 @@ async function api(method: string, parts: string[], query: URLSearchParams, body
   }
   if (parts[0] === "edits" && parts.length === 3 && KEY.test(parts[2] as string)) {
     const file = `glyphs/${parts[2]}.json`;
-    const other = pairedEdit(parts[2] as string, pairs.get(f.id) ?? {}, body);
+    const source = pairs.get(f.id);
+    const other = pairedEdit(parts[2] as string, source?.pairs ?? {}, body, source?.found);
+    if ((query.get("pair") ?? "") !== (other?.body.codepoint ?? "")) throw new Error("the pair changed");
     const paths = [`${f.id}/${file}`];
     if (other) paths.push(`${f.id}/glyphs/${other.key}.json`);
     if (method === "PUT") {
