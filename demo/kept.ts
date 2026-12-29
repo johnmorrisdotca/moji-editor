@@ -51,6 +51,25 @@ export async function remove(key: string): Promise<void> {
   memory.delete(key);
 }
 
+/** Both halves of a letter are kept or removed in one transaction. */
+export async function glyphs(paths: string[], values?: unknown[]) {
+  if (stopped) return;
+  const texts = paths.map((_, i) => (values ? `${JSON.stringify(values[i], null, 2)}\n` : null));
+  if (db)
+    return change((files) => {
+      paths.forEach((path, i) => {
+        const text = texts[i];
+        if (text === null) files.delete(path);
+        else files.put(text, path);
+      });
+    });
+  paths.forEach((path, i) => {
+    const text = texts[i];
+    if (text === null) memory.delete(path);
+    else memory.set(path, text);
+  });
+}
+
 export async function keys(prefix: string): Promise<string[]> {
   const all = db ? ((await done(store("readonly").getAllKeys())) as string[]) : [...memory.keys()];
   return all.filter((k) => k.startsWith(prefix)).sort();

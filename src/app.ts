@@ -34,6 +34,7 @@ type FontDetail = {
   mode: "skeleton" | "outline";
   guides: { y: number; label: string; line?: boolean }[];
   chars: [number, string][];
+  pairs: Record<string, string>;
   glyphs?: Record<string, Record<string, M.GlyphData>>;
   preview: string;
   ghosts: string;
@@ -180,8 +181,10 @@ let outlineCache: Record<string, Record<string, Outline>> = {};
 let docCache = new Map<string, M.Doc>();
 let lastDown: { t: number; x: number; y: number; reference?: Reference | null } = { t: -Infinity, x: 0, y: 0 };
 let keyOfCp = new Map<number, string>();
+const pendingPairs = new Set<string>();
 let saveTimer = 0;
 let dirty = false;
+let saving: Promise<void> | null = null;
 let clipN = 0;
 let opening = 0;
 
@@ -1563,12 +1566,15 @@ function touch() {
 
 async function saveNow(note?: string) {
   clearTimeout(saveTimer);
+  while (saving) await saving;
   if (!dirty) return;
   dirty = false;
   const k = key;
   const own = Number.parseInt(k, 16);
   const stamp = new Date().toISOString();
   const jobs: Promise<unknown>[] = [];
+  const files: Record<string, M.EditFile> = {};
+  const partner = font.pairs[k];
   for (const w of font.weights) {
     const o = originals[w];
     if (!docs[w] || !o) continue;
@@ -1595,16 +1601,30 @@ async function saveNow(note?: string) {
         chosen: v?.chosen ?? undefined,
       },
     );
-    edits[`${k}-${w}`] = file;
-    differs.delete(k);
+    files[`${k}-${w}`] = file;
     const body = JSON.stringify(file);
     jobs.push(send("PUT", `/api/edits/${font.id}/${k}-${w}`, body));
   }
-  try {
-    await Promise.all(jobs);
+  saving = Promise.allSettled(jobs).then((results) => {
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") {
+      dirty = true;
+      setStatus(`Could not save: ${failed.reason.message}`);
+      return;
+    }
+    Object.assign(edits, files);
+    differs.delete(k);
+    if (jobs.length && partner && pendingPairs.delete(k)) {
+      const small = String.fromCodePoint(Number.parseInt(partner, 16));
+      note = `${note ?? "Saved"} · ${String.fromCodePoint(own)} and ${small} now have the same edits and versions`;
+    }
+    if (["Draft", "Confirmed", "Differ"].includes(filter)) renderGrid();
     if (!dirty) setStatus(jobs.length ? `${note ?? `Saved ${new Date().toLocaleTimeString()}`} · ${fileOf(k, weight)}` : "");
-  } catch (e) {
-    setStatus(`Could not save: ${(e as Error).message}`);
+  });
+  try {
+    await saving;
+  } finally {
+    saving = null;
   }
   renderChrome();
 }
@@ -2095,6 +2115,7 @@ function versionsHtml(): string {
 /** Open a glyph for editing. From the grid it starts a new working set; a step inside the set keeps the set. */
 async function openGlyph(k: string, keepSet = false) {
   await saveNow();
+  if (dirty) return;
   const turn = ++opening;
   leaveVersus();
   const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
@@ -2138,6 +2159,10 @@ async function openGlyph(k: string, keepSet = false) {
   docCache = new Map();
   inkCache = new Map();
   setStatus(saved ? `Edited · ${fileOf(k, weight)}` : "");
+  if (pendingPairs.has(k)) {
+    const letters = String.fromCodePoint(Number.parseInt(k, 16), Number.parseInt(font.pairs[k] as string, 16));
+    say(`The next save will put the same edits and versions in both ${letters[0]} and ${letters[1]}.`);
+  }
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
   const after = before === null ? null : inkX();
   if (before !== null && after !== null) {
@@ -2166,6 +2191,7 @@ function renderGrid() {
     .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}" title="${hint[n] ?? ""}">${n}</button>`)
     .join("");
   const shown = font.chars.filter(([cp, k]) => {
+    if (font.pairs[k] === hex(cp)) return false;
     if (filter === "All") return true;
     if (filter === "Draft") return ["draft", "changed"].includes(stateOf(k));
     if (filter === "Confirmed") return ["confirmed", "changed"].includes(stateOf(k));
@@ -2185,8 +2211,39 @@ function renderGrid() {
   $("view-names").setAttribute("aria-pressed", String(showNames));
 }
 
+/** A pair has one working copy, even when an earlier editor saved only one of its letters. */
+function joinPairs() {
+  pendingPairs.clear();
+  if (!Object.keys(font.pairs).length) return;
+  for (const c of font.chars) {
+    const cp = c[0];
+    if (cp < 65 || cp > 122) continue;
+    const upper = hex(cp >= 97 ? cp - 32 : cp);
+    if (!font.pairs[upper]) continue;
+    if (cp < 97 && c[1] !== upper)
+      for (const glyphs of Object.values(font.glyphs ?? {})) {
+        const g = glyphs[c[1]];
+        if (g) glyphs[upper] = g;
+      }
+    c[1] = upper;
+  }
+  for (const [upper, lower] of Object.entries(font.pairs)) {
+    for (const w of font.weights) {
+      const a = edits[`${upper}-${w}`];
+      const b = edits[`${lower}-${w}`];
+      if (!a && !b) continue;
+      const char = String.fromCodePoint(Number.parseInt(upper, 16));
+      const small = b && { ...b, codepoint: upper, char };
+      if (JSON.stringify(a) !== JSON.stringify(small)) pendingPairs.add(upper);
+      if (small && (!a || small.savedAt > a.savedAt)) edits[`${upper}-${w}`] = small;
+      delete edits[`${lower}-${w}`];
+    }
+  }
+}
+
 async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   if (font) await saveNow();
+  if (dirty) return;
   if (font) sendSettings();
   const [was, turn] = [font?.id, opening];
   [font, edits] = await Promise.all([getJson<FontDetail>(`/api/fonts/${id}`), getJson<Record<string, M.EditFile>>(`/api/edits/${id}`)]);
@@ -2194,6 +2251,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   outlineCache = {};
   docCache = new Map();
   inkCache = new Map();
+  joinPairs();
   keyOfCp = new Map(font.chars);
   handView = false;
   // A draft made from the font file's outline is compared with that outline, so those are read before the grid is marked.
@@ -2253,6 +2311,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   filter = "All";
   reference = null;
   renderGrid();
+  if (wantKey) wantKey = keyOfCp.get(Number.parseInt(wantKey, 16)) ?? wantKey;
   const start =
     wantKey && font.chars.some((c) => c[1] === wantKey)
       ? wantKey
@@ -3294,19 +3353,26 @@ function pasteInto(replace: boolean) {
 }
 
 async function revert() {
-  if (
-    !confirm(
-      `Delete the saved edit of ${String.fromCodePoint(Number.parseInt(key, 16))} (all weights)${
-        Object.values(versions).some((v) => v.tags.length) ? ", WITH ITS TAGGED VERSIONS," : ""
-      } and go back to the font's own drawing?`,
-    )
-  )
-    return;
+  const other = font.pairs[key];
+  let letters = String.fromCodePoint(Number.parseInt(key, 16));
+  if (other) letters += ` and ${String.fromCodePoint(Number.parseInt(other, 16))}`;
+  const message = `Delete the saved edit of ${letters} (all weights)${
+    Object.values(versions).some((v) => v.tags.length) ? ", WITH ITS TAGGED VERSIONS," : ""
+  } and go back to the font's own drawing?`;
+  if (other ? (await ask(message, ["Revert both", "Cancel"])) !== "Revert both" : !confirm(message)) return;
   clearTimeout(saveTimer);
+  while (saving) await saving;
   dirty = false;
-  await Promise.all(font.weights.map((w) => send("DELETE", `/api/edits/${font.id}/${key}-${w}`)));
+  const results = await Promise.allSettled(font.weights.map((w) => send("DELETE", `/api/edits/${font.id}/${key}-${w}`)));
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed?.status === "rejected") {
+    setStatus(`Could not revert: ${failed.reason.message}`);
+    return;
+  }
+  pendingPairs.delete(key);
   for (const w of font.weights) delete edits[`${key}-${w}`];
   differs.delete(key);
+  if (["Draft", "Confirmed", "Differ"].includes(filter)) renderGrid();
   undoStack = [];
   redoStack = [];
   await openGlyph(key, true);

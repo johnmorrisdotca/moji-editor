@@ -3,7 +3,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
 import { CLONE_LIMITS, cloneFont } from "./clone.ts";
-import { fontDetail, fontPath, fontSummary, fonts, outlines, placesFromEnv, ROOT, refreshSkeleton, storeNote, tilde } from "./fonts.ts";
+import {
+  fontDetail,
+  fontPath,
+  fontSummary,
+  fonts,
+  otherFile,
+  outlines,
+  placesFromEnv,
+  ROOT,
+  refreshSkeleton,
+  storeNote,
+  tilde,
+} from "./fonts.ts";
 import {
   addFolders,
   expandHome,
@@ -133,9 +145,16 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
   const store = () => storeNote(f, places);
   if (parts[0] === "edits" && parts.length === 2 && req.method === "GET") return json(res, readGlyphs(f, places));
   if (parts[0] === "edits" && parts.length === 3 && KEY.test(parts[2] ?? "")) {
-    if (req.method === "PUT")
-      return json(res, { saved: tilde(writeGlyph(f, places, parts[2] as string, JSON.parse(await readBody(req)))), store: store() });
-    if (req.method === "DELETE") return json(res, { removed: tilde(removeGlyph(f, places, parts[2] as string)), store: store() });
+    const key = parts[2] as string;
+    if (req.method === "PUT") {
+      const body = JSON.parse(await readBody(req));
+      const other = otherFile(f, places, key, body);
+      return json(res, { saved: tilde(writeGlyph(f, places, key, body, other)), store: store() });
+    }
+    if (req.method === "DELETE") {
+      const other = otherFile(f, places, key);
+      return json(res, { removed: tilde(removeGlyph(f, places, key, other?.key)), store: store() });
+    }
   }
   if (parts[0] === "guides" && parts.length === 2) {
     if (req.method === "GET") return json(res, { guides: readGuides(f, places) });

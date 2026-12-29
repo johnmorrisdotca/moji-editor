@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import opentype from "opentype.js";
-import { detailOf, type Loaded, outlinesOf, readFont } from "../src/font-data.ts";
+import { casePairs, detailOf, type Loaded, outlinesOf, pairedEdit, readFont } from "../src/font-data.ts";
 import { type Font, type Places, readCentreLines, readList, resolveFont, storeOf, tilde } from "./store.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -146,11 +146,22 @@ export function fontDetail(f: Font, places: Places) {
   const weights = weightsOf(f);
   const first = load(f, weights[0] ?? "");
   if (!first) return null;
-  return detailOf(f, weights, first, centreLines(f, places), {
+  const said = {
     store: storeNote(f, places),
     problems: f.problems,
     script: f.adapter ? { name: relative(f.root, f.adapter.script), allowed: f.adapter.allowed } : null,
-  });
+  };
+  return detailOf(f, weights, first, centreLines(f, places), said, (w) => load(f, w));
+}
+
+export function otherFile(f: Font, places: Places, key: string, body?: unknown) {
+  const cp = Number.parseInt(key, 16);
+  if (!(cp >= 65 && cp <= 90) && !(cp >= 97 && cp <= 122)) return null;
+  const weights = weightsOf(f);
+  const found = centreLines(f, places);
+  const hasLines = weights.some((w) => Object.keys(found?.lines.weights[w]?.cmap ?? {}).length);
+  const pairs = casePairs(weights, hasLines ? found : null, (w) => load(f, w), cp >= 97 ? cp - 32 : cp);
+  return pairedEdit(key, pairs, body);
 }
 
 /** Outlines of glyphs in editor space: y grows downwards and the cap height is at 0. */

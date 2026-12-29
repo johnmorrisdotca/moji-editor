@@ -1,6 +1,8 @@
 // What the page needs of a font that has been read. Pure: the server and the pages with no server both use it.
 import type opentype from "opentype.js";
 import type { BoldRule, cleanCentreLines, FontCompare, FontGuide, FontView, InkAlign } from "./clean.ts";
+import { parsePath } from "./geometry.ts";
+import type { GlyphData } from "./model.ts";
 
 export type Loaded = { font: opentype.Font; keyOfCp: Map<number, string>; cpOfKey: Map<string, number> };
 
@@ -46,8 +48,66 @@ export type Described = {
 };
 export type Found = { lines: NonNullable<ReturnType<typeof cleanCentreLines>>; from: string };
 
+function sameDrawing(a: GlyphData, b: GlyphData) {
+  const drawing = (g: GlyphData) =>
+    JSON.stringify([g.strokes?.map((s) => [parsePath(s.d), s.width, s.trim]), g.sides, g.advance, g.builtAdvance, g.shift, g.fitY]);
+  try {
+    return drawing(a) === drawing(b);
+  } catch {
+    return false;
+  }
+}
+
+/** Compare the font's own drawings, including the advance, before looking at any saved work. */
+export function casePairs(weights: string[], found: Found | null, load: (w: string) => Loaded | null, only?: number) {
+  const pairs: Record<string, string> = {};
+  if (!weights.length) return pairs;
+  const last = only ?? 90;
+  const outlines = new Map<string, Loaded | null>();
+  for (let cp = only ?? 65; cp <= last; cp++) {
+    const upper = hex(cp);
+    const lower = hex(cp + 32);
+    const match = weights.every((w) => {
+      if (found) {
+        const src = found.lines.weights[w];
+        const a = src?.cmap[upper];
+        const b = src?.cmap[lower];
+        if (!a || !b) return false;
+        if (a === b) return true;
+        return sameDrawing(src.glyphs[a] as GlyphData, src.glyphs[b] as GlyphData);
+      }
+      if (!outlines.has(w)) outlines.set(w, load(w));
+      const l = outlines.get(w);
+      if (!l?.keyOfCp.has(cp) || !l.keyOfCp.has(cp + 32)) return false;
+      const map = l.font.tables.cmap.glyphIndexMap as Record<string, number>;
+      if (map[cp] === map[cp + 32]) return true;
+      const a = l.font.glyphs.get(map[cp] as number);
+      const b = l.font.glyphs.get(map[cp + 32] as number);
+      return a.advanceWidth === b.advanceWidth && JSON.stringify(a.path.commands) === JSON.stringify(b.path.commands);
+    });
+    if (match) pairs[upper] = lower;
+  }
+  return pairs;
+}
+
+/** The other file of a pair has its own name and character, and the same draft and versions. */
+export function pairedEdit(key: string, pairs: Record<string, string>, body: unknown) {
+  const [codepoint, weight] = key.split("-");
+  const other = pairs[codepoint as string] ?? Object.keys(pairs).find((k) => pairs[k] === codepoint);
+  if (!other) return null;
+  const char = String.fromCodePoint(Number.parseInt(other, 16));
+  return { key: `${other}-${weight}`, body: { ...(body as object), codepoint: other, char } };
+}
+
 /** The open font as the page takes it: its centre lines where it has them, else the outlines of the file. */
-export function detailOf<T extends object>(f: Described, weights: string[], first: Loaded, found: Found | null, said: T) {
+export function detailOf<T extends object>(
+  f: Described,
+  weights: string[],
+  first: Loaded,
+  found: Found | null,
+  said: T,
+  load: (w: string) => Loaded | null,
+) {
   const os2 = first.font.tables.os2 ?? {};
   const upm = first.font.unitsPerEm;
   const baseline: number = os2.sCapHeight || Math.round(upm * 0.7);
@@ -91,6 +151,7 @@ export function detailOf<T extends object>(f: Described, weights: string[], firs
         mode: "skeleton",
         baseline: found.lines.capHeight ?? baseline,
         guides: f.guides ?? [],
+        pairs: casePairs(weights, found, load),
         chars,
         glyphs,
         lines: found.from,
@@ -103,7 +164,8 @@ export function detailOf<T extends object>(f: Described, weights: string[], firs
     { y: baseline, label: "baseline" },
     { y: baseline - first.font.descender, label: "descender" },
   ];
-  return { ...base, mode: "outline", guides: f.guides ?? guides, chars: [...first.keyOfCp.entries()], lines: "" };
+  const pairs = casePairs(weights, null, load);
+  return { ...base, mode: "outline", guides: f.guides ?? guides, chars: [...first.keyOfCp.entries()], pairs, lines: "" };
 }
 
 /** Outlines of glyphs in editor space: y grows downwards and the cap height is at 0. */

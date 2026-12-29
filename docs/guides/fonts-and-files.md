@@ -22,6 +22,8 @@ In the font's own repository, in one folder named `moji-editor`, as plain JSON t
 
 The local server writes a glyph's file about a third of a second after each change. "Revert glyph" deletes the glyph's files, versions included. The editor writes inside `moji-editor/` and nowhere else in a font's repository, and it never runs git there: committing is yours.
 
+For a pair such as S and s, each weight has two files, such as `0053-Regular.json` and `0073-Regular.json`. Each has its own character and code point. The draft and versions are the same. A save or revert changes both files together.
+
 Which place is in use is worked out on every request, and the note under the character grid says which:
 
 - **The font's own folder** when `<repository>/moji-editor` is there, or when nothing has been saved for the font yet (the folder is then made on the first save, with a `font.json` written from what the list says).

@@ -436,6 +436,26 @@ describe("a read-only font", () => {
 });
 
 describe("guides and versions through the folder", () => {
+  it("a blocked second file leaves the first alone on save and on revert", () => {
+    const upper = "0041-Regular";
+    const lower = "0061-Regular";
+    const old = glyph("M0 0L10 10");
+    const next = glyph("M0 0L20 20");
+    const other = { key: lower, body: { ...next, codepoint: "0061", char: "a" } };
+    const file = writeGlyph(font(), places, upper, old);
+    const blocked = join(storeOf(font(), places).glyphs, `${lower}.json`);
+    mkdirSync(blocked);
+    expect(() => writeGlyph(font(), places, upper, next, other)).toThrow("not a glyph file");
+    expect(() => removeGlyph(font(), places, upper, lower)).toThrow("not a glyph file");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(old);
+    expect(readdirSync(storeOf(font(), places).glyphs).sort()).toEqual([`${upper}.json`, `${lower}.json`]);
+    rmSync(blocked, { recursive: true });
+    writeGlyph(font(), places, upper, next, other);
+    expect(readGlyphs(font(), places)).toEqual({ [upper]: next, [lower]: other.body });
+    removeGlyph(font(), places, upper, lower);
+    expect(readGlyphs(font(), places)).toEqual({});
+  });
+
   it("guides come back as they went in, one per line, and bad ones are left out", () => {
     const guides = [
       { id: "g1", axis: "y", at: 300.5, label: "", locked: true, glyph: null },

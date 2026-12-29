@@ -2689,6 +2689,78 @@ test("the page fits a wide window and a phone's", async ({ page }) => {
   }
 });
 
+test("a capital and small letter share one draft, one set of versions and one place in the grid", async ({ page }) => {
+  const lines = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  const weights = ["Regular", "Bold"];
+  for (const w of weights) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0053 = { ...glyphs.uni0045, char: "S" };
+    glyphs.uni0073 = { ...glyphs.uni0045, char: "s" };
+    glyphs.uni0061 = { ...glyphs.uni0046, char: "a" };
+    cmap["0053"] = "uni0053";
+    cmap["0073"] = "uni0073";
+    cmap["0061"] = "uni0061";
+  }
+  const file = (cp: string, w: string) => join(KEPT, `${cp}-${w}.json`);
+  const read = (cp: string, w: string) => JSON.parse(readFileSync(file(cp, w), "utf8"));
+  const title = page.locator("#glyph-title");
+  const cell = page.locator('#grid .cell[data-key="0053"]');
+  const status = page.locator("#status");
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    await page.goto("/#sample-lines/Regular/0073");
+    await expect(title).toContainText("U+0053");
+    await expect(cell).toHaveCount(1);
+    await expect(cell.locator("span")).toHaveText("S");
+    await expect(page.locator('#grid .cell[title="U+0073"]')).toHaveCount(0);
+    await page.locator("#search").fill("a");
+    await expect(title).toContainText("U+0061");
+    for (const query of ["s", "S", "U+0053", "U+0073"]) {
+      await page.locator("#search").fill("A");
+      await expect(title).toContainText("U+0041");
+      await page.locator("#search").fill(query);
+      await expect(title).toContainText("U+0053");
+    }
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect(status).toContainText("Saved");
+    await expect(cell).toHaveClass(/edited/);
+    for (const w of weights) {
+      expect(read("0053", w).advance).toBe(900);
+      expect(read("0073", w)).toEqual({ ...read("0053", w), char: "s", codepoint: "0073" });
+      rmSync(file("0073", w));
+    }
+
+    await page.reload();
+    await expect(page.locator("#notice")).toContainText("next save");
+    await expect(cell).toHaveClass(/edited/);
+    await page.locator("#filters").getByRole("button", { name: "Draft" }).click();
+    await expect(page.locator("#grid .cell")).toHaveCount(1);
+    await page.locator("#confirm").click();
+    await expect(status).toContainText("S and s now have the same edits and versions");
+    await expect(page.locator("#grid .cell")).toHaveCount(0);
+    await page.locator("#filters").getByRole("button", { name: "Confirmed" }).click();
+    await expect(cell).toHaveClass(/confirmed/);
+    await expect(page.locator("#grid .cell")).toHaveCount(1);
+    for (const w of weights) {
+      const upper = read("0053", w);
+      expect(upper.chosen).toBe("v1");
+      expect(upper.tags).toHaveLength(1);
+      expect(read("0073", w)).toEqual({ ...upper, char: "s", codepoint: "0073" });
+    }
+    await page.locator("#revert").click();
+    await page.locator("#ask").getByRole("button", { name: "Revert both" }).click();
+    await expect(page.locator("#grid .cell")).toHaveCount(0);
+    expect(readdirSync(KEPT)).toEqual([]);
+  } finally {
+    writeFileSync(lines, before);
+  }
+});
+
 test("a draft whose font drawing has changed says so on the canvas, and can be kept or given up with nothing lost", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

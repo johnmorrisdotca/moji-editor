@@ -2,7 +2,7 @@
 // What is written is what server/store.ts would write into a font's moji-editor/ folder.
 
 import { cleanCentreLines, cleanFontJson, cleanGuides, type FontJson, freeId, type OwnGuide, pretty, SHEET_NAME } from "../src/clean.ts";
-import { type Described, detailOf, type Found, type Loaded, outlinesOf } from "../src/font-data.ts";
+import { type Described, detailOf, type Found, type Loaded, outlinesOf, pairedEdit } from "../src/font-data.ts";
 import * as kept from "./kept.ts";
 import { parseFont, readChosen } from "./read-font.ts";
 
@@ -62,6 +62,7 @@ const fonts = () => {
 };
 
 const loaded = new Map<string, Promise<Loaded>>();
+const pairs = new Map<string, Record<string, string>>();
 
 function load(f: Here, weight: string): Promise<Loaded> {
   const id = `${f.id}/${weight}`;
@@ -127,17 +128,13 @@ const storeNote = async (f: Here) => ({ kind: "browser", where: "moji-editor", m
 
 async function detail(f: Here) {
   const weights = Object.keys(f.weights);
-  const first = await load(f, weights[0] as string);
-  await Promise.all(weights.map((w) => load(f, w)));
+  const files = await Promise.all(weights.map((w) => load(f, w)));
   const problems = keeps ? [] : ["this browser will not keep anything, so your changes are lost when the page closes"];
-  return {
-    ...detailOf(described(f, await fontJson(f)), weights, first, await centreLines(f), {
-      store: await storeNote(f),
-      problems,
-      script: null,
-    }),
-    files: f.weights,
-  };
+  const said = { store: await storeNote(f), problems, script: null };
+  const source = described(f, await fontJson(f));
+  const d = detailOf(source, weights, files[0] as Loaded, await centreLines(f), said, (w) => files[weights.indexOf(w)] ?? null);
+  pairs.set(f.id, d.pairs);
+  return { ...d, files: f.weights };
 }
 
 /** A folder the editor has just written in says what the font is, as on a disk. */
@@ -260,12 +257,16 @@ async function api(method: string, parts: string[], query: URLSearchParams, body
   }
   if (parts[0] === "edits" && parts.length === 3 && KEY.test(parts[2] as string)) {
     const file = `glyphs/${parts[2]}.json`;
+    const other = pairedEdit(parts[2] as string, pairs.get(f.id) ?? {}, body);
+    const paths = [`${f.id}/${file}`];
+    if (other) paths.push(`${f.id}/glyphs/${other.key}.json`);
     if (method === "PUT") {
       if (typeof (body as { format?: unknown } | null)?.format !== "string") throw new Error("not a glyph file");
       // The glyph first: a save made as the page closes must not wait on the font being read.
-      await kept.set(`${f.id}/${file}`, `${JSON.stringify(body, null, 2)}\n`);
+      const values = [body, other?.body];
+      await kept.glyphs(paths, values);
       await describeFolder(f);
-    } else if (method === "DELETE") await kept.remove(`${f.id}/${file}`);
+    } else if (method === "DELETE") await kept.glyphs(paths);
     return { [method === "PUT" ? "saved" : "removed"]: `moji-editor/${file}`, store: await storeNote(f) };
   }
   if (parts[0] === "guides" && parts.length === 2) {
