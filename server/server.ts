@@ -3,7 +3,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
 import { CLONE_LIMITS, cloneFont } from "./clone.ts";
-import { fontDetail, fontPath, fontSummary, fonts, outlines, placesFromEnv, ROOT, refreshSkeleton, storeNote, tilde } from "./fonts.ts";
+import {
+  fontDetail,
+  fontPath,
+  fontSummary,
+  fonts,
+  otherFile,
+  outlines,
+  placesFromEnv,
+  ROOT,
+  refreshSkeleton,
+  storeNote,
+  tilde,
+} from "./fonts.ts";
 import {
   addFolders,
   expandHome,
@@ -49,6 +61,8 @@ const TYPES: Record<string, string> = {
   json: "application/json",
 };
 const scripts = new Map<string, { mtime: number; code: string }>();
+// A last save on page close can reach disk before an earlier request from the same page.
+const lastSave = new Map<string, number>();
 
 function send(res: ServerResponse, status: number, body: string | Buffer, type = "application/json") {
   res.writeHead(status, {
@@ -133,9 +147,26 @@ async function api(req: IncomingMessage, res: ServerResponse, parts: string[], q
   const store = () => storeNote(f, places);
   if (parts[0] === "edits" && parts.length === 2 && req.method === "GET") return json(res, readGlyphs(f, places));
   if (parts[0] === "edits" && parts.length === 3 && KEY.test(parts[2] ?? "")) {
-    if (req.method === "PUT")
-      return json(res, { saved: tilde(writeGlyph(f, places, parts[2] as string, JSON.parse(await readBody(req)))), store: store() });
-    if (req.method === "DELETE") return json(res, { removed: tilde(removeGlyph(f, places, parts[2] as string)), store: store() });
+    const key = parts[2] as string;
+    if (req.method === "PUT" || req.method === "DELETE") {
+      const body = req.method === "PUT" ? JSON.parse(await readBody(req)) : undefined;
+      const other = otherFile(f, places, key, body);
+      if ((query.get("pair") ?? "") !== (other?.body.codepoint ?? "")) return json(res, { error: "the pair changed" }, 409);
+      const order = /^(\d{1,10})-(\d{1,12})$/.exec(query.get("order") ?? "");
+      const id = `${order?.[1]}/${f.id}/${key}`;
+      const n = Number(order?.[2]);
+      if (order && n <= (lastSave.get(id) ?? 0)) return json(res, { error: "a newer edit was saved" }, 409);
+      const result =
+        req.method === "PUT"
+          ? { saved: tilde(writeGlyph(f, places, key, body, other)) }
+          : { removed: tilde(removeGlyph(f, places, key, other?.key)) };
+      if (order) {
+        lastSave.delete(id);
+        lastSave.set(id, n);
+        if (lastSave.size > 4096) lastSave.delete(lastSave.keys().next().value as string);
+      }
+      return json(res, { ...result, store: store() });
+    }
   }
   if (parts[0] === "guides" && parts.length === 2) {
     if (req.method === "GET") return json(res, { guides: readGuides(f, places) });

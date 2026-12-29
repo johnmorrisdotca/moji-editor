@@ -1,7 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { moveToFolder } from "../scripts/move-to-font-folder.ts";
 import { refreshSkeleton } from "../server/fonts.ts";
 import {
@@ -27,6 +38,11 @@ import {
 } from "../server/store.ts";
 
 import { fontBytes } from "./made-up-font.ts";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, renameSync: vi.fn(fs.renameSync), rmSync: vi.fn(fs.rmSync) };
+});
 
 let tmp = "";
 let places: Places;
@@ -436,6 +452,56 @@ describe("a read-only font", () => {
 });
 
 describe("guides and versions through the folder", () => {
+  it("restores the first file when the second rename or removal fails", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const upper = "0041-Regular";
+    const lower = "0061-Regular";
+    const old = glyph("M0 0L10 10");
+    const other = { key: lower, body: { ...old, codepoint: "0061" } };
+    const f = font();
+    const first = writeGlyph(f, places, upper, old, other);
+    const second = join(storeOf(f, places).glyphs, `${lower}.json`);
+    const filesOfPair = () => [first, second].map((path) => readFileSync(path, "utf8"));
+    const before = filesOfPair();
+    const next = glyph("M0 0L20 20");
+    vi.mocked(renameSync)
+      .mockImplementationOnce(fs.renameSync)
+      .mockImplementationOnce(() => {
+        expect(JSON.parse(readFileSync(first, "utf8"))).toEqual(next);
+        throw new Error("second file blocked");
+      });
+    expect(() => writeGlyph(f, places, upper, next, { key: lower, body: { ...next, codepoint: "0061" } })).toThrow("second file blocked");
+    expect(filesOfPair()).toEqual(before);
+    vi.mocked(rmSync)
+      .mockImplementationOnce(fs.rmSync)
+      .mockImplementationOnce(() => {
+        expect(existsSync(first)).toBe(false);
+        throw new Error("second file blocked");
+      });
+    expect(() => removeGlyph(f, places, upper, lower)).toThrow("second file blocked");
+    expect(filesOfPair()).toEqual(before);
+  });
+
+  it("a blocked second file leaves the first alone on save and on revert", () => {
+    const upper = "0041-Regular";
+    const lower = "0061-Regular";
+    const old = glyph("M0 0L10 10");
+    const next = glyph("M0 0L20 20");
+    const other = { key: lower, body: { ...next, codepoint: "0061", char: "a" } };
+    const file = writeGlyph(font(), places, upper, old);
+    const blocked = join(storeOf(font(), places).glyphs, `${lower}.json`);
+    mkdirSync(blocked);
+    expect(() => writeGlyph(font(), places, upper, next, other)).toThrow("not a glyph file");
+    expect(() => removeGlyph(font(), places, upper, lower)).toThrow("not a glyph file");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(old);
+    expect(readdirSync(storeOf(font(), places).glyphs).sort()).toEqual([`${upper}.json`, `${lower}.json`]);
+    rmSync(blocked, { recursive: true });
+    writeGlyph(font(), places, upper, next, other);
+    expect(readGlyphs(font(), places)).toEqual({ [upper]: next, [lower]: other.body });
+    removeGlyph(font(), places, upper, lower);
+    expect(readGlyphs(font(), places)).toEqual({});
+  });
+
   it("guides come back as they went in, one per line, and bad ones are left out", () => {
     const guides = [
       { id: "g1", axis: "y", at: 300.5, label: "", locked: true, glyph: null },

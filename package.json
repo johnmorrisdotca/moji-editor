@@ -1,6 +1,6 @@
 {
   "name": "@johnmorrisdotca/moji-editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small glyph editor for fonts drawn from code: drag the centre lines and curves of one character at a time and save the result as a file.",
   "author": "John Morris <john@johnmorris.ca>",
   "repository": {

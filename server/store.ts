@@ -1,8 +1,10 @@
 import {
   closeSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -426,21 +428,76 @@ export function readGlyphs(font: Font, places: Places): Record<string, unknown> 
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null));
 }
 
-export function writeGlyph(font: Font, places: Places, key: string, body: unknown): string {
-  if (!KEY.test(key) || !isRecord(body) || !text(body.format, 40)) throw new Error("not a glyph file");
+function glyphStore(font: Font, places: Places) {
   const store = storeOf(font, places);
+  if (store.kind === "folder" && (!inside(font.root, FOLDER) || !inside(font.root, join(FOLDER, "glyphs"))))
+    throw new Error("glyphs outside the font folder");
+  return store;
+}
+
+/** Prepare both files and keep the old ones until both changes have gone through. */
+function changePair(store: Store, files: [string, string | null][]) {
+  const work = mkdtempSync(join(store.glyphs, ".pair-"));
+  const done: string[] = [];
+  let clean = true;
+  try {
+    for (const [file, text] of files) {
+      const name = basename(file);
+      const old = lstatSync(file, { throwIfNoEntry: false });
+      if (old && !old.isFile()) throw new Error("not a glyph file");
+      if (old) linkSync(file, join(work, name));
+      if (text !== null) writeFileSync(join(work, `new-${name}`), text, { flag: "wx" });
+    }
+    for (const [file, text] of files) {
+      if (text === null) rmSync(file, { force: true });
+      else renameSync(join(work, `new-${basename(file)}`), file);
+      done.push(file);
+    }
+  } catch (e) {
+    clean = false;
+    for (const file of done) {
+      const old = join(work, basename(file));
+      if (existsSync(old)) renameSync(old, file);
+      else rmSync(file, { force: true });
+    }
+    clean = true;
+    throw e;
+  } finally {
+    if (clean) rmSync(work, { recursive: true, force: true });
+  }
+}
+
+export function writeGlyph(font: Font, places: Places, key: string, body: unknown, other?: { key: string; body: unknown } | null): string {
+  if (!KEY.test(key) || !isRecord(body) || !text(body.format, 40)) throw new Error("not a glyph file");
+  if (other && (!KEY.test(other.key) || other.key === key)) throw new Error("not a glyph file");
+  const store = glyphStore(font, places);
   mkdirSync(store.glyphs, { recursive: true });
   describeFolder(font, store);
   const file = join(store.glyphs, `${key}.json`);
-  write(file, `${JSON.stringify(body, null, 2)}\n`);
+  const textOf = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  if (other) {
+    changePair(store, [
+      [file, textOf(body)],
+      [join(store.glyphs, `${other.key}.json`), textOf(other.body)],
+    ]);
+  } else write(file, textOf(body));
   return file;
 }
 
-export function removeGlyph(font: Font, places: Places, key: string): string {
+export function removeGlyph(font: Font, places: Places, key: string, other?: string): string {
   if (!KEY.test(key)) throw new Error("not a glyph file");
-  const store = storeOf(font, places);
+  if (other && (!KEY.test(other) || other === key)) throw new Error("not a glyph file");
+  const store = glyphStore(font, places);
   const file = join(store.glyphs, `${key}.json`);
-  if (store.kind === "overlay" && existsSync(join(font.folder, "glyphs", `${key}.json`))) {
+  const hides = (k: string) => store.kind === "overlay" && existsSync(join(font.folder, "glyphs", `${k}.json`));
+  if (other) {
+    if (!existsSync(store.glyphs) && !hides(key) && !hides(other)) return file;
+    mkdirSync(store.glyphs, { recursive: true });
+    changePair(store, [
+      [file, hides(key) ? "null\n" : null],
+      [join(store.glyphs, `${other}.json`), hides(other) ? "null\n" : null],
+    ]);
+  } else if (hides(key)) {
     mkdirSync(store.glyphs, { recursive: true });
     write(file, "null\n");
   } else rmSync(file, { force: true });
