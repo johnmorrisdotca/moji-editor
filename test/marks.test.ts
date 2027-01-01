@@ -71,6 +71,17 @@ describe("marks", () => {
     expect(found(["M0 0 L300 300 M304 303 L600 0", 0])).toEqual([["close", 5]]);
   });
 
+  it("uses the handles along the short segment, including the closing segment", () => {
+    expect(found(["M0 0 C0 10 4 10 4 0", 0])).toEqual([]);
+    expect(found(["M0 0 L100 100 L4 0 C4 -10 0 -10 0 0 Z", 0])).toEqual([]);
+    expect(found(["M0 0 L100 100 L4 0 Z", 0])).toEqual([["close", 4]]);
+  });
+
+  it("skips dense paths before comparing points or ink and caps the number of rings", () => {
+    expect(found([`M0 0${" L1 1 L0 0".repeat(1000)}`])).toEqual([]);
+    expect(found([`M0 0${" l50 1".repeat(180)}`, 0])).toHaveLength(128);
+  });
+
   it("scales its limits with the size of the em", () => {
     const apart = glyph(["M0 0 H600"], ["M0 140 H600"]);
     expect(marksOf(apart)).toEqual([]);

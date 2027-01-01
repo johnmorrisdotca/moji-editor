@@ -10,6 +10,18 @@
 - 「Check」（C）は、目で見つけにくい所に丸を付けます。つながる線からはみ出した端、触れそうな線、ほぼ水平や垂直の線、ほとんど同じ位置の点です。「To check」で、印がある文字だけを一覧にできます。
 - Hold Space to see the letters filled, with no points, lines, guides or rulers.
 - Space を押している間、点、線、ガイド、ルーラーを消して、塗りつぶした文字を見られます。
+
+## [0.2.0] - 2026-12-29
+
+- When a capital and its small letter match in every weight, the grid shows them once under the capital. Search for either one. Saving, confirming and reverting work on both.
+- 大文字と小文字の字形と幅がどの太さでも同じなら、文字の一覧には大文字だけが並びます。どちらでも検索でき、保存、決定、変更の破棄は両方に反映されます。
+
+## [0.1.0] - 2026-12-28
+
+- The first version on npm: `npx @johnmorrisdotca/moji-editor` gets the editor and starts it.
+- npm で最初の版を公開しました。`npx @johnmorrisdotca/moji-editor` で、エディターのダウンロードと起動ができます。
+- The site has the family's new header, tabs and footer, and a tab with every letter of the font: a click opens the letter in the editor.
+- 公開サイトを、ファミリー共通の新しいヘッダー、タブ、フッターにしました。フォントのすべての文字が並ぶタブもでき、文字をクリックするとエディターで開きます。
 - The editor can run on a home server and be opened from the other devices in the house: set `MOJI_HOSTS` to the server's names or addresses. There is no password, so keep it off the internet.
 - エディターを家のサーバーで動かし、家の中のほかの機器から開けるようになりました。`MOJI_HOSTS` にサーバーの名前かアドレスを書きます。パスワードはないため、インターネットには公開しないでください。
 - First version of the editor. Open your own fonts from a folder or a git address, edit each character's centre lines or outlines with rulers, guides and snapping, keep named versions and confirm one, compare them, lock a reference glyph, and save comparison sheets. Work is kept in each font's own repository.

@@ -1,4 +1,4 @@
-// What kazoku-docs-site writes for a program that is not published as a package: an npm install line, and an empty
+// What kazoku-docs-site writes for a program that is started with one command and imported by nothing: an npm install line, and an empty
 // reference of entry points with a page of exports. All of it is taken out of the built docs.
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,8 +14,8 @@ for (const file of files.filter((name) => /\.(html|md|txt)$/.test(name))) {
     .replace(/\s*<h2 id="reference">[^<]*<\/h2>\s*<div class="fam-table-box">.*?<tbody><\/tbody><\/table><\/div>/s, "")
     .replace(/\s*<h2>[^<]*<\/h2>\s*<ul>\s*<\/ul>/g, "")
     .replace(/<li><a href="[./]*api\.html">.*?<\/li>/g, "")
-    .replace(/`npm install moji-editor`\n\n?/, "")
-    .replace(/Install with `npm install moji-editor`\. /, "")
+    .replace(/`npm install @johnmorrisdotca\/moji-editor`\n\n?/, "")
+    .replace(/Install with `npm install @johnmorrisdotca\/moji-editor`\. /, "")
     .replace(/ The examples on the reference pages are run[^\n]*/, "")
     .replace(/^## Reference\n\n+(?=## )/m, "")
     .replace(/^- \[Every export, in full\]\([^)]*\)\n/m, "");

@@ -12,12 +12,17 @@ import { fontBytes } from "../test/made-up-font.ts";
 let away: string[] = [];
 let wrong: string[] = [];
 
-test.beforeEach(({ context, baseURL }) => {
+/** The footer's pictures: the family keeps them once, on the address the published site is on too. */
+const CARDS = /^https:\/\/johnmorrisdotca\.github\.io\/kazoku-ui\/cards\/(wide\/)?[a-z0-9-]+\.webp$/;
+
+test.beforeEach(async ({ context, baseURL }) => {
   away = [];
   wrong = [];
+  await context.route(CARDS, (route) => route.fulfill({ path: "site/editor.png", contentType: "image/png" }));
   context.on("request", (r) => {
     const url = r.url();
-    if (!url.startsWith(`${baseURL}/`) && !url.startsWith(`blob:${baseURL}/`) && !url.startsWith("data:")) away.push(url);
+    if (!url.startsWith(`${baseURL}/`) && !url.startsWith(`blob:${baseURL}/`) && !url.startsWith("data:") && !CARDS.test(url))
+      away.push(url);
     if (new URL(url).pathname.startsWith("/api/")) away.push(url);
   });
   context.on("page", (page) => watch(page));
@@ -167,6 +172,48 @@ test("Start again clears the changes, asked first", async ({ page }) => {
   expect((await kept(page)).filter((k) => k.includes("glyphs"))).toEqual([]);
 });
 
+test("one alphabet in a chosen font keeps both letters together in the browser", async ({ page }) => {
+  watch(page);
+  await openEditor(page);
+  await choose(page, [{ name: "sample.ttf", buffer: fontBytes("Sample", "Regular", undefined, true) }]);
+  await expect(page.locator("#glyph-title")).toContainText("Sample Regular");
+  await expect(page.locator("#grid .cell")).toHaveCount(26);
+  await page.locator("#search").fill("s");
+  await expect(page.locator("#glyph-title")).toContainText("U+0053");
+  await page.locator("#tabs").getByRole("tab", { name: "Glyph" }).click();
+  const advance = page.locator('[data-k="advance"]');
+  await advance.fill("900");
+  await advance.press("Enter");
+  await expect(page.locator("#status")).toContainText("Saved");
+  const files = async () => (await kept(page)).filter((k) => k.includes("/glyphs/"));
+  expect(await files()).toEqual(["sample/glyphs/0053-Regular.json", "sample/glyphs/0073-Regular.json"]);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0053");
+  await expect(page.locator("#notice")).toBeEmpty();
+  await page.locator("#revert").click();
+  await page.locator("#ask").getByRole("button", { name: "Revert both" }).click();
+  await expect.poll(files).toEqual([]);
+
+  await page.locator('#fonts [data-font="asanova"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("Asanova Regular");
+  await page.locator("#add-font").click();
+  await page.locator("#way-tab-list").click();
+  await page.locator("#list-found [data-remove]").click();
+  await page.locator("#ask").getByRole("button", { name: "Remove from list" }).click();
+  await expect(page.locator("#list-found [data-remove]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await choose(page, [{ name: "new.ttf", buffer: fontBytes("Sample", "Regular", undefined, "distinct") }]);
+  await expect(page.locator("#glyph-title")).toContainText("Sample Regular");
+  await expect(page.locator("#grid .cell")).toHaveCount(27);
+  await page.locator("#search").fill("s");
+  await expect(page.locator("#glyph-title")).toContainText("U+0073");
+  await page.locator("#tabs").getByRole("tab", { name: "Glyph" }).click();
+  await advance.fill("910");
+  await advance.press("Enter");
+  await expect(page.locator("#status")).toContainText("Saved");
+  expect(await files()).toEqual(["sample/glyphs/0073-Regular.json"]);
+});
+
 test("a font chosen from disk opens, is kept, and its name is only ever text", async ({ page }) => {
   watch(page);
   await openEditor(page);
@@ -255,4 +302,22 @@ test("the home page does not move as the editor loads, and the editor's own page
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
+test("a letter of the letters tab opens in the editor, and each tab has its own address", async ({ page }) => {
+  watch(page);
+  await page.goto("./?lang=en#letters");
+  await expect(page.locator("#letters")).toBeVisible();
+  await expect(page.locator("#editor")).not.toHaveAttribute("src", /./);
+  for (const [key, title] of [
+    ["0052", "U+0052"],
+    ["3042", "U+3042"],
+  ] as const) {
+    await page.locator("#tab-letters").click();
+    await page.locator(`[data-open="asanova/Regular/${key}"]`).click();
+    await expect(page.locator("#type")).toBeVisible();
+    await expect(page.frameLocator("#editor").locator("#glyph-title")).toContainText(title);
+  }
+  await page.goto("./?lang=en#download");
+  await expect(page.locator("#download")).toContainText("npx @johnmorrisdotca/moji-editor");
 });

@@ -1,3 +1,4 @@
+import { inSource } from "./font-data.ts";
 import * as G from "./geometry.ts";
 import { marksOf } from "./marks.ts";
 import * as M from "./model.ts";
@@ -35,7 +36,9 @@ type FontDetail = {
   mode: "skeleton" | "outline";
   guides: { y: number; label: string; line?: boolean }[];
   chars: [number, string][];
+  pairs: Record<string, string>;
   glyphs?: Record<string, Record<string, M.GlyphData>>;
+  cmap?: Record<string, Record<string, string>>;
   preview: string;
   ghosts: string;
   ghostInk: G.InkAlign;
@@ -186,10 +189,16 @@ let outlineCache: Record<string, Record<string, Outline>> = {};
 let docCache = new Map<string, M.Doc>();
 let lastDown: { t: number; x: number; y: number; reference?: Reference | null } = { t: -Infinity, x: 0, y: 0 };
 let keyOfCp = new Map<number, string>();
+const pendingPairs = new Set<string>();
 let saveTimer = 0;
 let dirty = false;
+let saving: Promise<void> | null = null;
+let writing: Record<string, M.EditFile> = {};
+const pageId = crypto.getRandomValues(new Uint32Array(1))[0];
+let order = 0;
 let clipN = 0;
 let opening = 0;
+let spaceRequest = 0;
 
 const doc = () => docs[weight] as M.Doc;
 /** A weight's lines in the script's own heights: what is saved, tagged, copied and compared. */
@@ -339,6 +348,7 @@ async function send(method: "PUT" | "DELETE" | "POST", url: string, body?: strin
 }
 
 const fileOf = (k: string, w: string) => `${font.store.where}${font.store.kind === "legacy" ? "" : "/glyphs"}/${k}-${w}.json`;
+const editUrl = (k: string, w: string) => `/api/edits/${font.id}/${k}-${w}?pair=${font.pairs[k] ?? ""}&order=${pageId}-${++order}`;
 
 function renderKept() {
   const s = font.store;
@@ -372,8 +382,15 @@ async function ensureOutlines(w: string, keys: string[]) {
   for (const k of need) cache[k] = got[k] ?? { d: "", advance: 0 };
 }
 
+function glyphOf(w: string, k: string) {
+  const cp = Number.parseInt(k, 16);
+  const name = font.cmap?.[w]?.[k];
+  if (!name && ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))) return undefined;
+  return font.glyphs?.[w]?.[name ?? k];
+}
+
 function originalDoc(w: string, k: string): M.Doc | null {
-  const g = font.glyphs?.[w]?.[k];
+  const g = glyphOf(w, k);
   if (g?.strokes) return M.docFromGlyph(g);
   const o = outlineCache[w]?.[k];
   return o ? M.docFromOutline(o.d, o.advance) : null;
@@ -908,7 +925,7 @@ function extremesNow(): { set: M.CompareSet | undefined; found: Partial<Record<M
   const keys = set ? setKeys(set) : [];
   const named = M.EXTREMES.flatMap((e) => keyOfCp.get(compare[e]?.codePointAt(0) ?? -1) ?? []);
   const w = weight;
-  const unread = [...keys, ...named].filter((k) => !font.glyphs?.[w]?.[k]?.strokes && !outlineCache[w]?.[k]);
+  const unread = [...keys, ...named].filter((k) => !glyphOf(w, k)?.strokes && !outlineCache[w]?.[k]);
   if (unread.length) {
     ensureOutlines(w, unread).then(renderCanvas);
     return null;
@@ -1126,7 +1143,7 @@ function renderCanvas() {
 
   if (showBuilt && d.mode === "skeleton") {
     const o = outlineCache[weight]?.[key];
-    const g = font.glyphs?.[weight]?.[key];
+    const g = glyphOf(weight, key);
     if (o?.d && g) {
       const [sy, ty] = rawView ? (g.fitY ?? [1, 0]) : [1, 0];
       out += `<path class="built" transform="matrix(1 0 0 ${1 / sy} ${-(g.shift ?? 0)} ${-ty / sy})" d="${o.d}"/>`;
@@ -1596,6 +1613,8 @@ function restore(s: string) {
 
 function markDirty() {
   dirty = true;
+  spaceRequest++;
+  if (!drag && filter === "To check") renderGrid();
   setStatus("Saving…");
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveNow, 350);
@@ -1611,21 +1630,27 @@ function touch() {
   renderAll();
 }
 
-async function saveNow(note?: string) {
+async function saveNow(note?: string, closing = false) {
   clearTimeout(saveTimer);
+  if (!closing) {
+    while (saving) await saving;
+  }
   if (!dirty) return;
   dirty = false;
   const k = key;
   const own = Number.parseInt(k, 16);
   const stamp = new Date().toISOString();
   const jobs: Promise<unknown>[] = [];
+  const files: Record<string, M.EditFile> = {};
+  const partner = font.pairs[k];
   for (const w of font.weights) {
     const o = originals[w];
     if (!docs[w] || !o) continue;
     const d = stored(w);
     const unchanged = JSON.stringify(M.docToVersion(d)) === JSON.stringify(M.docToVersion(o));
     const v = versions[w];
-    if (unchanged && !edits[`${k}-${w}`] && !v?.tags.length) continue;
+    const id = `${k}-${w}`;
+    if (unchanged && !edits[id] && !writing[id] && !v?.tags.length) continue;
     const file = M.docToEdit(
       d,
       o,
@@ -1639,23 +1664,46 @@ async function saveNow(note?: string) {
       },
       stamp,
       {
-        original: edits[`${k}-${w}`]?.original,
-        keptOver: edits[`${k}-${w}`]?.keptOver,
+        original: edits[id]?.original,
+        keptOver: edits[id]?.keptOver,
         tags: v?.tags,
         chosen: v?.chosen ?? undefined,
       },
     );
-    edits[`${k}-${w}`] = file;
-    differs.delete(k);
-    marked.delete(`${w}/${k}`);
-    const body = JSON.stringify(file);
-    jobs.push(send("PUT", `/api/edits/${font.id}/${k}-${w}`, body));
+    const glyph = partner ? glyphOf(w, k) : undefined;
+    files[id] = inSource(file, glyph);
+    jobs.push(send("PUT", editUrl(k, w), JSON.stringify(files[id])));
   }
-  try {
-    await Promise.all(jobs);
+  writing = files;
+  saving = Promise.allSettled(jobs).then((results) => {
+    if (writing !== files) return;
+    Object.keys(files).forEach((id, i) => {
+      if (results[i]?.status !== "fulfilled") return;
+      const file = files[id] as M.EditFile;
+      edits[id] = file;
+      marked.delete(`${file.weight}/${k}`);
+    });
+    differs.delete(k);
+    if (["Draft", "Confirmed", "Differ"].includes(filter)) renderGrid();
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") {
+      dirty = true;
+      setStatus(`Could not save: ${failed.reason.message}`);
+      return;
+    }
+    if (jobs.length && partner && pendingPairs.delete(k)) {
+      const small = String.fromCodePoint(Number.parseInt(partner, 16));
+      note = `${note ?? "Saved"} · ${String.fromCodePoint(own)} and ${small} now have the same edits and versions`;
+    }
     if (!dirty) setStatus(jobs.length ? `${note ?? `Saved ${new Date().toLocaleTimeString()}`} · ${fileOf(k, weight)}` : "");
-  } catch (e) {
-    setStatus(`Could not save: ${(e as Error).message}`);
+  });
+  try {
+    await saving;
+  } finally {
+    if (writing === files) {
+      writing = {};
+      saving = null;
+    }
   }
   renderChrome();
 }
@@ -2145,12 +2193,14 @@ function versionsHtml(): string {
 
 /** Open a glyph for editing. From the grid it starts a new working set; a step inside the set keeps the set. */
 async function openGlyph(k: string, keepSet = false) {
+  spaceRequest++;
   await saveNow();
+  if (dirty) return false;
   const turn = ++opening;
   leaveVersus();
-  const outline = font.mode === "outline" || !font.weights.every((w) => font.glyphs?.[w]?.[k]?.strokes);
+  const outline = font.mode === "outline" || !font.weights.every((w) => glyphOf(w, k)?.strokes);
   if (outline || showBuilt) await Promise.all(font.weights.map((w) => ensureOutlines(w, [k])));
-  if (turn !== opening) return;
+  if (turn !== opening || dirty) return false;
   const kept = handView && docs[weight] ? view.x - anchorX() : null;
   const inkX = () => {
     const box = docs[weight] && M.docBounds(doc());
@@ -2189,6 +2239,10 @@ async function openGlyph(k: string, keepSet = false) {
   docCache = new Map();
   inkCache = new Map();
   setStatus(saved ? `Edited · ${fileOf(k, weight)}` : "");
+  if (pendingPairs.has(k)) {
+    const letters = String.fromCodePoint(Number.parseInt(k, 16), Number.parseInt(font.pairs[k] as string, 16));
+    say(`The next save will put the same edits and versions in both ${letters[0]} and ${letters[1]}.`);
+  }
   history.replaceState(null, "", `#${font.id}/${weight}/${k}`);
   const after = before === null ? null : inkX();
   if (before !== null && after !== null) {
@@ -2196,8 +2250,10 @@ async function openGlyph(k: string, keepSet = false) {
     rememberView();
   } else if (kept === null) fitView();
   else view.x = anchorX() + kept;
+  if (filter === "To check") renderGrid();
   renderAll();
   $("grid").querySelector(".cell.on")?.scrollIntoView({ block: "nearest" });
+  return true;
 }
 
 const fontFamily = (w: string) => `moji-${font.id}-${w}`;
@@ -2221,6 +2277,7 @@ function renderGrid() {
     .map((n) => `<button type="button" data-f="${n}" class="${n === filter ? "on" : ""}" title="${hint[n] ?? ""}">${n}</button>`)
     .join("");
   const shown = font.chars.filter(([cp, k]) => {
+    if (font.pairs[k] === hex(cp)) return false;
     if (filter === "All") return true;
     if (filter === "Draft") return ["draft", "changed"].includes(stateOf(k));
     if (filter === "Confirmed") return ["confirmed", "changed"].includes(stateOf(k));
@@ -2241,8 +2298,31 @@ function renderGrid() {
   $("view-names").setAttribute("aria-pressed", String(showNames));
 }
 
+/** A pair has one working copy, even when an earlier editor saved only one of its letters. */
+function joinPairs() {
+  pendingPairs.clear();
+  if (!Object.keys(font.pairs).length) return;
+  const capitals = new Map(Object.entries(font.pairs).map(([upper, lower]) => [lower, upper]));
+  for (const c of font.chars) c[1] = capitals.get(c[1]) ?? c[1];
+  for (const [upper, lower] of Object.entries(font.pairs)) {
+    for (const w of font.weights) {
+      const a = edits[`${upper}-${w}`];
+      const b = edits[`${lower}-${w}`];
+      if (!a && !b) continue;
+      const char = String.fromCodePoint(Number.parseInt(upper, 16));
+      const glyph = glyphOf(w, upper);
+      const small = b && inSource({ ...b, codepoint: upper, char }, glyph);
+      if (JSON.stringify(a) !== JSON.stringify(small)) pendingPairs.add(upper);
+      if (small && (!a || small.savedAt > a.savedAt)) edits[`${upper}-${w}`] = small;
+      delete edits[`${lower}-${w}`];
+    }
+  }
+}
+
 async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
+  spaceRequest++;
   if (font) await saveNow();
+  if (dirty) return;
   if (font) sendSettings();
   const [was, turn] = [font?.id, opening];
   [font, edits] = await Promise.all([getJson<FontDetail>(`/api/fonts/${id}`), getJson<Record<string, M.EditFile>>(`/api/edits/${id}`)]);
@@ -2250,7 +2330,9 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   outlineCache = {};
   docCache = new Map();
   inkCache = new Map();
+  joinPairs();
   keyOfCp = new Map(font.chars);
+  const currentKey = (k: string) => keyOfCp.get(Number.parseInt(k, 16)) ?? k;
   handView = false;
   // A draft made from the font file's outline is compared with that outline, so those are read before the grid is marked.
   for (const w of font.weights)
@@ -2270,6 +2352,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   $("weights").innerHTML = font.weights.map((w) => `<button type="button" data-w="${w}">${w}</button>`).join("");
   ghostText = font.ghosts;
   await loadGuides(id);
+  for (const guide of ownGuides) if (guide.glyph) guide.glyph = currentKey(guide.glyph);
   ghostAlign = font.ghostInk;
   const align = localStorage.getItem(`moji-ghost-align-${id}`);
   if (align) {
@@ -2282,6 +2365,12 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   ghostMode = font.view.ghosts ?? "beside";
   otherMode = font.view.other ?? "";
   locks = structuredClone(font.view.locks ?? {});
+  for (const [k, at] of Object.entries(locks)) {
+    const current = currentKey(k);
+    if (current === k) continue;
+    locks[current] ??= at;
+    delete locks[k];
+  }
   showRulers = font.view.rulers ?? true;
   showFill = font.view.shape ?? true;
   showBuilt = font.mode === "skeleton" && (font.view.built ?? false);
@@ -2311,6 +2400,7 @@ async function selectFont(id: string, wantWeight?: string, wantKey?: string) {
   filter = "All";
   reference = null;
   renderGrid();
+  if (wantKey) wantKey = currentKey(wantKey);
   const start =
     wantKey && font.chars.some((c) => c[1] === wantKey)
       ? wantKey
@@ -2570,7 +2660,8 @@ svg.addEventListener("pointerdown", (e) => {
   const edge = !guide && !e.shiftKey && (!hit || hit.type === "ghost") ? edgeAt(p) : null;
   if (edge) {
     const d = doc();
-    drag = { kind: "side", which: edge, from: p.x, sides: [...d.sides], advance: d.advance, before: snapshot(), moved: false };
+    const advance = inkAtDown ? d.advance : (d.advance ?? 0);
+    drag = { kind: "side", which: edge, from: p.x, sides: [...d.sides], advance, before: snapshot(), moved: false };
   } else if (guide) {
     guideSel = guide.id;
     if (guide.locked) say("This guide is locked. Unlock it to move or delete it.");
@@ -2769,16 +2860,12 @@ svg.addEventListener("pointerup", (e) => {
     if (Math.hypot(x1 - x0, y1 - y0) < 3 * unit())
       for (const ref of shapeAt(dr.start)) if (!found.some((q) => sameRef(q, ref))) found.push(ref);
     sel = { nodes: found, seg: null, handle: null };
-  } else if ((dr.kind === "nodes" || dr.kind === "handle" || dr.kind === "side") && dr.moved) {
-    pushUndo(dr.before);
+  } else if (dr.kind === "pen" || ((dr.kind === "nodes" || dr.kind === "handle" || dr.kind === "side") && dr.moved)) {
+    if (dr.kind !== "pen") pushUndo(dr.before);
+    wholeNext = dr.kind !== "side" && !dr.exact;
+    return touch();
   } else if (dr.kind === "nodes" && dr.twice) {
     doubleClick(dr.twice);
-  }
-  if (Object.keys(fits).length && (dr.kind === "pen" || ((dr.kind === "nodes" || dr.kind === "handle") && dr.moved))) {
-    wholeNext = !dr.exact;
-    finishEdit();
-    markDirty();
-    renderPreview();
   }
   renderCanvas();
   renderInspector();
@@ -3045,6 +3132,7 @@ function applyCompare(e: M.Extreme, value: string) {
 }
 
 function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
+  if (k === "side-l" || k === "side-r" || k === "advance") return applySpace(k, input.value);
   const d = doc();
   const [name, index] = k.split(":");
   const i = Number(index);
@@ -3070,7 +3158,6 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
     renderCanvas();
     return renderInspector();
   }
-  if (k === "side-l" || k === "side-r" || k === "advance") return applySpace(k, input.value);
   if (input.type === "number" && (input.value === "" || Number.isNaN(v))) return renderInspector();
   if (k === "gap-x" || k === "gap-y") {
     const [a, b] = looseNodes();
@@ -3127,18 +3214,19 @@ function applyField(k: string, input: HTMLInputElement | HTMLTextAreaElement) {
 
 /** A side space or advance as typed. =n reads the glyph n in the weight on the canvas. */
 async function applySpace(k: "side-l" | "side-r" | "advance", text: string): Promise<void> {
+  const request = ++spaceRequest;
+  const named = /^\s*=\s*\|?\s*(.)/u.exec(text)?.[1];
+  const from = named ? keyOfCp.get(named.codePointAt(0) as number) : undefined;
+  if (from && !effectiveDoc(weight, from)) {
+    const [openFont, openWeight, openDoc] = [font, weight, doc()];
+    await ensureOutlines(weight, [from]);
+    if (request !== spaceRequest || font !== openFont || weight !== openWeight || doc() !== openDoc || drag || versus) return;
+  }
   const d = doc();
   const side = k === "side-l" ? 0 : 1;
   const before = snapshot();
   if (k === "advance" && text.trim() === "") d.advance = d.mode === "outline" ? 0 : null;
   else {
-    const named = /^\s*=\s*\|?\s*(.)/u.exec(text)?.[1];
-    const from = named ? keyOfCp.get(named.codePointAt(0) as number) : undefined;
-    const [openKey, openWeight] = [key, weight];
-    if (from && !effectiveDoc(weight, from)) {
-      await ensureOutlines(weight, [from]);
-      if (key !== openKey || weight !== openWeight) return;
-    }
     const now = k === "advance" ? (d.advance ?? M.docMetrics(d).advance) : d.sides[side];
     const v = M.spaceValue(text, now, (_, other) => {
       const g = from ? effectiveDoc(weight, from) : null;
@@ -3172,7 +3260,7 @@ function dragSide(dr: Extract<Drag, { kind: "side" }>, dx: number, exact: boolea
   if (dr.which === "left") {
     const left = near(dr.sides[0] - dx);
     d.sides = [left, dr.sides[1]];
-    if (dr.advance !== null) d.advance = Math.max(0, near(dr.advance + left - dr.sides[0]));
+    if (dr.advance !== null) d.advance = Math.max(0, Math.round((dr.advance + left - dr.sides[0]) * 100) / 100);
     return `left space ${fmt(left, 2)}`;
   }
   if (dr.advance !== null) {
@@ -3435,20 +3523,43 @@ function pasteInto(replace: boolean) {
 }
 
 async function revert() {
-  if (
-    !confirm(
-      `Delete the saved edit of ${String.fromCodePoint(Number.parseInt(key, 16))} (all weights)${
-        Object.values(versions).some((v) => v.tags.length) ? ", WITH ITS TAGGED VERSIONS," : ""
-      } and go back to the font's own drawing?`,
-    )
-  )
-    return;
+  const other = font.pairs[key];
+  let letters = String.fromCodePoint(Number.parseInt(key, 16));
+  if (other) letters += ` and ${String.fromCodePoint(Number.parseInt(other, 16))}`;
+  const message = `Delete the saved edit of ${letters} (all weights)${
+    Object.values(versions).some((v) => v.tags.length) ? ", WITH ITS TAGGED VERSIONS," : ""
+  } and go back to the font's own drawing?`;
+  if (other ? (await ask(message, ["Revert both", "Cancel"])) !== "Revert both" : !confirm(message)) return;
   clearTimeout(saveTimer);
-  dirty = false;
-  await Promise.all(font.weights.map((w) => send("DELETE", `/api/edits/${font.id}/${key}-${w}`)));
-  for (const w of font.weights) delete edits[`${key}-${w}`];
-  for (const w of font.weights) marked.delete(`${w}/${key}`);
-  differs.delete(key);
+  while (saving) await saving;
+  document.body.inert = true;
+  let reverted = false;
+  saving = Promise.allSettled(font.weights.map((w) => send("DELETE", editUrl(key, w)))).then((results) => {
+    results.forEach((r, i) => {
+      if (r.status !== "fulfilled") return;
+      const w = font.weights[i];
+      delete edits[`${key}-${w}`];
+      marked.delete(`${w}/${key}`);
+    });
+    differs.delete(key);
+    if (["Draft", "Confirmed", "Differ"].includes(filter)) renderGrid();
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") {
+      setStatus(`Could not revert: ${failed.reason.message}`);
+      renderChrome();
+      return;
+    }
+    dirty = false;
+    pendingPairs.delete(key);
+    reverted = true;
+  });
+  try {
+    await saving;
+  } finally {
+    saving = null;
+    document.body.inert = false;
+  }
+  if (!reverted) return;
   undoStack = [];
   redoStack = [];
   await openGlyph(key, true);
@@ -3529,8 +3640,7 @@ $("preview").addEventListener("click", async (e) => {
   const box = (e.target as Element).closest<SVGElement>("rect.pick");
   const { k, w } = box?.dataset ?? {};
   if (!k || !w) return;
-  if (k !== key) await openGlyph(k);
-  setWeight(w);
+  if (k === key || (await openGlyph(k))) setWeight(w);
 });
 $("preview-text").addEventListener("input", () => {
   renderPreview();
@@ -3614,7 +3724,7 @@ $("paste-replace").addEventListener("click", () => pasteInto(true));
 $("paste-add").addEventListener("click", () => pasteInto(false));
 window.addEventListener("beforeunload", () => {
   sendSettings();
-  if (dirty) saveNow();
+  if (dirty && !document.body.inert) saveNow(undefined, true);
 });
 new ResizeObserver(() => {
   if (!docs[weight]) return;
@@ -3784,6 +3894,7 @@ async function removeFont(id: string) {
   if (answer !== "Remove from list") return;
   if (font?.id === id) {
     await saveNow();
+    if (dirty) return;
     sendSettings();
   }
   await call("DELETE", `/api/list/${id}`);

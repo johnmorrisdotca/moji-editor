@@ -260,7 +260,9 @@ export function docMetrics(doc: Doc): { box: Box | null; shift: number; advance:
   const box = docBounds(doc);
   if (doc.mode === "outline") return { box, shift: 0, advance: doc.advance ?? 0 };
   if (!box) return { box, shift: 0, advance: doc.advance ?? 0 };
-  return { box, shift: doc.sides[0] - box.x0, advance: doc.advance ?? Math.round(box.x1 - box.x0 + doc.sides[0] + doc.sides[1]) };
+  const width = Math.round(box.x1 - box.x0);
+  const advance = doc.advance ?? Math.round((width + doc.sides[0] + doc.sides[1]) * 100) / 100;
+  return { box, shift: doc.sides[0] - box.x0, advance };
 }
 
 type Both = { x: number; y: number };

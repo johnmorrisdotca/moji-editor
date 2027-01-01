@@ -2689,6 +2689,143 @@ test("the page fits a wide window and a phone's", async ({ page }) => {
   }
 });
 
+test("a pair keeps its own drawing, guide and ghost lock when its glyph name belongs to another letter", async ({ page }) => {
+  const dir = folder("sample-lines");
+  const lines = join(dir, "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  for (const w of ["Regular", "Bold"]) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0061 = { ...glyphs.uni0045, char: "a" };
+    cmap["0041"] = "uni0061";
+    cmap["0061"] = "uni0061";
+    cmap["0042"] = "uni0041";
+  }
+  const settings = join(dir, "font.json");
+  const base = JSON.parse(readFileSync(settings, "utf8"));
+  const view = { locks: { "0061": [200, 300] } };
+  const guides = [{ id: "old", axis: "y", at: 123, glyph: "0061" }];
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    writeFileSync(settings, JSON.stringify({ ...base, references: "a", view }));
+    writeFileSync(join(dir, "guides.json"), JSON.stringify({ guides }));
+    await page.goto("/#sample-lines/Regular/0042");
+    await expect(page.locator("#glyph-title")).toContainText("U+0042");
+    await expect(page.locator("#canvas g.ghost.locked")).toHaveAttribute("transform", "translate(200 300)");
+    await tab(page, "Glyph");
+    expect(await path(page)).toBe(data.weights.Regular.glyphs.uni0041.strokes[0].d);
+    await page.locator("#search").fill("a");
+    await expect(page.locator("#glyph-title")).toContainText("U+0041");
+    expect(await path(page)).toBe(data.weights.Regular.glyphs.uni0061.strokes[0].d);
+    await expect(page.locator("#guide-list button")).toHaveText("level 123 · only A");
+  } finally {
+    writeFileSync(lines, before);
+  }
+});
+
+test("losing a weight cannot turn a single-letter save or revert into a pair", async ({ page }) => {
+  const lines = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  for (const w of ["Regular", "Bold"]) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0061 = { ...glyphs[w === "Regular" ? "uni0041" : "uni0045"], char: "a" };
+    cmap["0061"] = "uni0061";
+  }
+  const bold = join(root("sample-lines"), "fonts", "SampleLines-Bold.otf");
+  const url = "/api/edits/sample-lines/0041-Regular?pair=";
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    await page.goto("/#sample-lines/Regular/0041");
+    await expect(page.locator('#grid .cell[title="U+0061"]')).toHaveCount(1);
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect(page.locator("#status")).toContainText("Saved");
+    const saved = files(KEPT);
+    renameSync(bold, `${bold}.away`);
+    expect((await page.request.put(url, { data: { format: "moji-editor/1" } })).status()).toBe(409);
+    expect((await page.request.delete(url)).status()).toBe(409);
+    expect(files(KEPT)).toEqual(saved);
+  } finally {
+    if (existsSync(`${bold}.away`)) renameSync(`${bold}.away`, bold);
+    writeFileSync(lines, before);
+  }
+});
+
+test("a capital and small letter share one draft, one set of versions and one place in the grid", async ({ page }) => {
+  const lines = join(folder("sample-lines"), "centre-lines.json");
+  const before = readFileSync(lines, "utf8");
+  const data = JSON.parse(before);
+  const weights = ["Regular", "Bold"];
+  for (const w of weights) {
+    const { glyphs, cmap } = data.weights[w];
+    glyphs.uni0053 = { ...glyphs.uni0045, char: "S" };
+    glyphs.uni0073 = { ...glyphs.uni0045, char: "s" };
+    glyphs.uni0061 = { ...glyphs.uni0046, char: "a" };
+    cmap["0053"] = "uni0053";
+    cmap["0073"] = "uni0073";
+    cmap["0061"] = "uni0061";
+  }
+  const file = (cp: string, w: string) => join(KEPT, `${cp}-${w}.json`);
+  const read = (cp: string, w: string) => JSON.parse(readFileSync(file(cp, w), "utf8"));
+  const title = page.locator("#glyph-title");
+  const cell = page.locator('#grid .cell[data-key="0053"]');
+  const status = page.locator("#status");
+  try {
+    writeFileSync(lines, JSON.stringify(data));
+    await page.goto("/#sample-lines/Regular/0073");
+    await expect(title).toContainText("U+0053");
+    await expect(cell).toHaveCount(1);
+    await expect(cell.locator("span")).toHaveText("S");
+    await expect(page.locator('#grid .cell[title="U+0073"]')).toHaveCount(0);
+    await page.locator("#search").fill("a");
+    await expect(title).toContainText("U+0061");
+    for (const query of ["s", "S", "U+0053", "U+0073"]) {
+      await page.locator("#search").fill("A");
+      await expect(title).toContainText("U+0041");
+      await page.locator("#search").fill(query);
+      await expect(title).toContainText("U+0053");
+    }
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect(status).toContainText("Saved");
+    await expect(cell).toHaveClass(/edited/);
+    for (const w of weights) {
+      expect(read("0053", w).advance).toBe(900);
+      expect(read("0073", w)).toEqual({ ...read("0053", w), char: "s", codepoint: "0073" });
+      rmSync(file("0073", w));
+    }
+
+    await page.reload();
+    await expect(page.locator("#notice")).toContainText("next save");
+    await expect(cell).toHaveClass(/edited/);
+    await page.locator("#filters").getByRole("button", { name: "Draft" }).click();
+    await expect(page.locator("#grid .cell")).toHaveCount(1);
+    await page.locator("#confirm").click();
+    await expect(status).toContainText("S and s now have the same edits and versions");
+    await expect(page.locator("#grid .cell")).toHaveCount(0);
+    await page.locator("#filters").getByRole("button", { name: "Confirmed" }).click();
+    await expect(cell).toHaveClass(/confirmed/);
+    await expect(page.locator("#grid .cell")).toHaveCount(1);
+    for (const w of weights) {
+      const upper = read("0053", w);
+      expect(upper.chosen).toBe("v1");
+      expect(upper.tags).toHaveLength(1);
+      expect(read("0073", w)).toEqual({ ...upper, char: "s", codepoint: "0073" });
+    }
+    await page.locator("#revert").click();
+    await page.locator("#ask").getByRole("button", { name: "Revert both" }).click();
+    await expect(page.locator("#grid .cell")).toHaveCount(0);
+    expect(readdirSync(KEPT)).toEqual([]);
+  } finally {
+    writeFileSync(lines, before);
+  }
+});
+
 test("a draft whose font drawing has changed says so on the canvas, and can be kept or given up with nothing lost", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -3132,6 +3269,67 @@ test("make a comparison sheet, save it in the font's folder without writing over
   expect(errors).toEqual([]);
 });
 
+test("a failed revert keeps the unsaved edit even when one weight was already removed", async ({ page }) => {
+  await openAmpersand(page);
+  await tab(page, "Glyph");
+  const advance = page.locator('[data-k="advance"]');
+  await advance.fill("900");
+  await advance.press("Enter");
+  await expect(page.locator("#status")).toContainText("Saved");
+  const bold = join(KEPT, "0026-Bold.json");
+  rmSync(bold);
+  mkdirSync(bold);
+  page.once("dialog", (d) => d.accept());
+  await advance.evaluate((input: HTMLInputElement) => {
+    input.value = "901";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    document.getElementById("revert")?.click();
+  });
+  await expect(page.locator("#status")).toContainText("Could not revert");
+  expect(existsSync(join(KEPT, "0026-Regular.json"))).toBe(false);
+  rmSync(bold, { recursive: true });
+  await page.locator("#search").fill("A");
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
+  for (const w of ["Regular", "Bold"]) {
+    expect(JSON.parse(readFileSync(join(KEPT, `0026-${w}.json`), "utf8")).advance).toBe(901);
+  }
+});
+
+test("closing sends the newest edit while the first save is still on its way", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  let delayed = false;
+  await page.route("**/api/edits/sample-lines/0026-Regular*", async (route) => {
+    if (!delayed) {
+      delayed = true;
+      await held;
+    }
+    await route.continue();
+  });
+  try {
+    await openAmpersand(page);
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    await advance.fill("900");
+    await advance.press("Enter");
+    await expect.poll(() => delayed).toBe(true);
+    await advance.evaluate((input: HTMLInputElement) => {
+      input.value = "901";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      window.dispatchEvent(new Event("beforeunload"));
+    });
+    await expect(page.locator("#status")).toContainText("Saved");
+    const late = page.waitForResponse((r) => r.url().includes("0026-Regular") && r.status() === 409);
+    release();
+    await late;
+    expect(JSON.parse(readFileSync(join(KEPT, "0026-Regular.json"), "utf8")).advance).toBe(901);
+  } finally {
+    release();
+  }
+});
+
 test("a save that finishes late does not take the place of what was said since", async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((done) => {
@@ -3302,6 +3500,35 @@ test("Check rings the small slips, follows the edit, lists the glyphs and can be
   await expect(page.locator("#view-marks")).toBeHidden();
 });
 
+test("To check follows edits, undo, saved drawings and reverts without changing the filter", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0045");
+  const title = page.locator("#glyph-title");
+  const cell = page.locator('#grid .cell[data-key="0048"]');
+  await expect(title).toContainText("U+0045");
+  await page.locator("#filters").getByRole("button", { name: "To check" }).click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#search").fill("H");
+  await expect(title).toContainText("U+0048");
+  await tab(page, "Glyph");
+  await page.locator('[data-k="d:0"]').fill("M70 0 V700 M530 0 V700 M70 350 H612");
+  await page.locator('[data-k="d:0"]').blur();
+  await expect(cell).toBeVisible();
+  await page.locator("#undo").click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#redo").click();
+  await expect(cell).toBeVisible();
+  await page.locator("#search").fill("E");
+  await expect(title).toContainText("U+0045");
+  await cell.click();
+  await expect(title).toContainText("U+0048");
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#revert").click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#search").fill("A");
+  await expect(title).toContainText("U+0041");
+  await expect(cell).toHaveCount(0);
+});
+
 test("space a glyph by dragging its edges and by typing sums", async ({ page }) => {
   await page.goto("/#sample-lines/Regular/0048");
   await expect(page.locator("#glyph-title")).toContainText("U+0048");
@@ -3340,6 +3567,82 @@ test("space a glyph by dragging its edges and by typing sums", async ({ page }) 
   await right.press("ArrowUp");
   await right.press("Shift+ArrowUp");
   await expect(right).toHaveValue("56");
+
+  await type(left, "50.25");
+  await dragOn(page, [656, 200], [676, 200]);
+  await expect(page.locator('[data-k="advance"]')).toHaveAttribute("placeholder", "726.25 auto");
+  await expect(page.locator("#preview rect.pick.on").first()).toHaveAttribute("width", "726.25");
+});
+
+test("dragging the advance of an empty glyph gives it a width in one undo step", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0020");
+  await expect(page.locator("#glyph-title")).toContainText("U+0020");
+  await tab(page, "Glyph");
+  const advance = page.locator('[data-k="advance"]');
+  await advance.fill("");
+  await advance.press("Enter");
+  await expect(advance).toHaveAttribute("placeholder", "0 auto");
+  await dragOn(page, [0, 200], [120, 200]);
+  await expect(advance).toHaveValue("120");
+  await page.locator("#undo").click();
+  await expect(advance).toHaveValue("");
+  await page.locator("#redo").click();
+  await expect(advance).toHaveValue("120");
+});
+
+for (const change of ["a newer edit", "a different font"]) {
+  test(`a late spacing copy cannot overwrite ${change} or add an undo step`, async ({ page }) => {
+    await page.goto("/#sample-outline/Regular/0041");
+    const title = page.locator("#glyph-title");
+    await expect(title).toContainText("U+0041");
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    const url = "**/api/fonts/sample-outline/Regular/outlines?*keys=0046";
+    const held = Promise.withResolvers<void>();
+    await page.route(url, async (route) => {
+      await held.promise;
+      await route.continue();
+    });
+    const pending = page.waitForRequest(url);
+    await advance.fill("=F");
+    await advance.press("Enter");
+    await pending;
+    if (change === "a newer edit") {
+      await advance.fill("777");
+      await advance.press("Enter");
+    } else {
+      await page.locator('#fonts [data-font="sample-lines"]').click();
+      await expect(title).toContainText("Sample Lines Regular");
+      await page.locator("#search").fill("A");
+      await expect(title).toContainText("U+0041");
+    }
+    const response = page.waitForResponse(url);
+    held.resolve();
+    await (await response).finished();
+    if (change === "a newer edit") {
+      await expect(advance).toHaveValue("777");
+      await page.locator("#undo").click();
+      await expect(advance).toHaveValue("580");
+    }
+    await expect(page.locator("#undo")).toBeDisabled();
+  });
+}
+
+test("a failed save leaves the previous letter and weight selected after a preview click", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await page.locator("#preview-text").fill("HM");
+  await tab(page, "Glyph");
+  await page.route("**/api/edits/sample-lines/*", (route) => route.abort());
+  const left = page.locator('[data-k="side-l"]');
+  await left.fill("77");
+  await left.press("Enter");
+  await page.locator('#preview rect.pick[data-k="004D"][data-w="Bold"]').click();
+  await expect(page.locator("#status")).toContainText("Could not save");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "0048");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-w", "Regular");
+  await expect(left).toHaveValue("77");
+  await page.unroute("**/api/edits/sample-lines/*");
 });
 
 test("click a letter of the preview text to edit it, in that row's weight", async ({ page }) => {

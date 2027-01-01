@@ -2,7 +2,7 @@
  * The small faults that are hard to see by eye: ends that stick out of the line they join, strokes that nearly touch,
  * lines that are nearly level or upright, and points that are nearly in one place. Pure: the pages and the tests use it.
  */
-import { type Contour, dist, formatNumber, isLine, type Node, type Pt, pointOnSegment, segmentCount, segmentNodes } from "./geometry.ts";
+import { type Contour, dist, formatNumber, isLine, type Pt, pointOnSegment, segmentCount, segmentNodes } from "./geometry.ts";
 import type { Doc } from "./model.ts";
 
 export type MarkKind = "tip" | "gap" | "level" | "close";
@@ -10,6 +10,9 @@ export type Mark = { kind: MarkKind; at: Pt; size: number; text: string };
 
 /** In units of a 1000-unit em: what is small enough to be a slip and not a choice. */
 export const LIMITS = { least: 3, tip: 30, gap: 30, close: 8, degrees: 2, line: 40 };
+const MAX_NODES = 256;
+const MAX_MARKS = 128;
+const CURVE_STEPS = 24;
 
 type Poly = Pt[];
 type Part = { poly: Poly; x0: number; y0: number; x1: number; y1: number };
@@ -19,7 +22,7 @@ function flatten(c: Contour): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i < segmentCount(c); i++) {
     const [a, b] = segmentNodes(c, i);
-    const steps = isLine(a, b) ? 1 : 24;
+    const steps = isLine(a, b) ? 1 : CURVE_STEPS;
     for (let k = out.length ? 1 : 0; k <= steps; k++) out.push(k === 0 ? a : k === steps ? b : pointOnSegment(a, b, k / steps));
   }
   return out.filter((p, i) => !i || dist(p, out[i - 1] as Pt) > 1e-6).map((p) => ({ x: p.x, y: p.y }));
@@ -136,12 +139,14 @@ function crosses(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
 }
 
 /** The nearest places of two sets of shapes, when nearer than `reach`; a distance of 0 when they touch. */
-function between(one: Part[], two: Part[], reach: number): Near | null {
+function between(one: Part[], two: Part[], reach: number, budget: { edges: number }): Near | null {
   let best: Near | null = null;
   let limit = reach;
   for (const p of one)
     for (const q of two) {
       if (p.x0 > q.x1 + limit || q.x0 > p.x1 + limit || p.y0 > q.y1 + limit || q.y0 > p.y1 + limit) continue;
+      budget.edges -= p.poly.length * q.poly.length;
+      if (budget.edges < 0) return null;
       for (const [from, to, flip] of [
         [p.poly, q.poly, false],
         [q.poly, p.poly, true],
@@ -197,6 +202,7 @@ const n0 = (v: number) => formatNumber(v, v < 10 ? 1 : 0);
 
 function inkMarks(pieces: Piece[], unit: number): Mark[] {
   const marks: Mark[] = [];
+  const budget = { edges: 100_000 };
   const tip = LIMITS.tip * unit;
   const gap = LIMITS.gap * unit;
   const short = new Set<string>();
@@ -234,7 +240,8 @@ function inkMarks(pieces: Piece[], unit: number): Mark[] {
         ),
       ];
       pieces.forEach((q, j) => {
-        const near = between(cap, j === i ? end.rest : q.parts, gap);
+        if (marks.length >= MAX_MARKS || budget.edges <= 0) return;
+        const near = between(cap, j === i ? end.rest : q.parts, gap, budget);
         if (!near || near.d <= unit) return;
         short.add(`${Math.min(i, j)}:${Math.max(i, j)}`);
         marks.push({ kind: "gap", at: mid(near), size: near.d, text: `gap ${n0(near.d)}` });
@@ -243,8 +250,8 @@ function inkMarks(pieces: Piece[], unit: number): Mark[] {
   });
   pieces.forEach((p, i) => {
     pieces.forEach((q, j) => {
-      if (j <= i || short.has(`${i}:${j}`)) return;
-      const near = between(p.parts, q.parts, gap);
+      if (marks.length >= MAX_MARKS || budget.edges <= 0 || j <= i || short.has(`${i}:${j}`)) return;
+      const near = between(p.parts, q.parts, gap, budget);
       if (near && near.d > unit) marks.push({ kind: "gap", at: mid(near), size: near.d, text: `gap ${n0(near.d)}` });
     });
   });
@@ -275,8 +282,9 @@ function lineMarks(contours: Contour[], unit: number): Mark[] {
 function pointMarks(contours: Contour[], unit: number): Mark[] {
   const nodes = contours.flatMap((c) => c.nodes.map((n, i) => ({ n, c, i })));
   const marks: Mark[] = [];
-  nodes.forEach((p, i) => {
-    for (const q of nodes.slice(i + 1)) {
+  for (const [i, p] of nodes.entries()) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const q = nodes[j] as (typeof nodes)[number];
       const d = dist(p.n, q.n);
       if (d > LIMITS.close * unit) continue;
       const apart = Math.abs(p.i - q.i);
@@ -284,21 +292,47 @@ function pointMarks(contours: Contour[], unit: number): Mark[] {
       // Two lines that end on the very same point are joined there on purpose.
       if (d < 0.05 && !neighbours) continue;
       // A tiny curve with handles is a shape of its own, as round a small dot.
-      if (neighbours && !straight(p.n, q.n)) continue;
+      if (neighbours && !isLine(...segmentNodes(p.c, apart === 1 ? p.i : q.i))) continue;
       marks.push({ kind: "close", at: mid({ d, a: p.n, b: q.n }), size: d, text: `two points ${n0(d)} apart` });
+      if (marks.length === MAX_MARKS) return marks;
     }
-  });
+  }
   return marks;
 }
 
-const straight = (a: Node, b: Node) => isLine(a, b) || isLine(b, a);
-
-/** Every mark of a glyph, in the places of the lines given. `upm` sets the scale of the limits. */
+/** Bound the work on each redraw, including curves that expand into many pieces of ink. */
 export function marksOf(doc: Doc, upm = 1000): Mark[] {
   const unit = upm / 1000;
-  const contours = doc.strokes.flatMap((s) => s.contours);
-  const pieces = doc.strokes.flatMap((s) => (s.width > 0 ? s.contours.flatMap((c) => piece(c, s.width, s.trim) ?? []) : []));
-  const found = [...inkMarks(pieces, unit), ...lineMarks(contours, unit), ...pointMarks(contours, unit)];
+  const contours: Contour[] = [];
+  let nodes = 0;
+  let steps = 0;
+  if (doc.strokes.length > MAX_NODES) return [];
+  for (const s of doc.strokes) {
+    for (const c of s.contours) {
+      nodes += c.nodes.length;
+      if (nodes > MAX_NODES || contours.length === MAX_NODES) return [];
+      contours.push(c);
+      if (s.width > 0) {
+        for (let i = 0; i < segmentCount(c); i++) steps += isLine(...segmentNodes(c, i)) ? 1 : CURVE_STEPS;
+      }
+    }
+  }
+  const pieces: Piece[] = [];
+  if (steps <= 512) {
+    for (const s of doc.strokes) {
+      if (s.width <= 0) continue;
+      for (const c of s.contours) {
+        const p = piece(c, s.width, s.trim);
+        if (p) pieces.push(p);
+      }
+    }
+  }
   // One place says one thing once.
-  return found.filter((m, i) => !found.slice(0, i).some((o) => o.kind === m.kind && dist(o.at, m.at) < 4 * unit));
+  const marks: Mark[] = [];
+  for (const m of [...inkMarks(pieces, unit), ...lineMarks(contours, unit), ...pointMarks(contours, unit)]) {
+    if (marks.some((o) => o.kind === m.kind && dist(o.at, m.at) < 4 * unit)) continue;
+    marks.push(m);
+    if (marks.length === MAX_MARKS) break;
+  }
+  return marks;
 }

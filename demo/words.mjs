@@ -1,6 +1,8 @@
 // Every word the site says around the editor, in English and Japanese. The editor itself is in English.
 export const REPO = "https://github.com/johnmorrisdotca/moji-editor";
 export const SITE = "https://johnmorrisdotca.github.io/moji-editor/";
+export const PACKAGE = "@johnmorrisdotca/moji-editor";
+export const NPM = `https://www.npmjs.com/package/${PACKAGE}`;
 export const ASANOVA = "https://johnmorrisdotca.github.io/asanova/";
 
 export const WORDS = {
@@ -19,6 +21,9 @@ export const WORDS = {
     phone: "The editor needs a large screen. Open this page on a computer to use it.",
     frame: "Moji Editor, open on the Asanova font",
     picture: "Moji Editor with a letter of Asanova open: its centre lines and points on a grid, the font's characters on the left",
+    letters: "All letters",
+    lettersLede: "Every character of the Asanova font. Click one to open it in the editor.",
+    lettersPhone: "Every character of the Asanova font. On a computer, a click opens it in the editor.",
     what: "What it does",
     whatLede:
       "For fonts drawn from code as centre lines with a stroke width: you edit the line, and the stroked shape is shown as you go, in Regular and Bold. Any other TTF or OTF opens as outlines.",
@@ -29,7 +34,7 @@ export const WORDS = {
     whatSheet: "Make a comparison sheet as a PNG picture.",
     own: "Use it on your own computer",
     ownLede:
-      "The installed editor works on the font folders on your computer and saves your work there. You need Node 24 or later and pnpm.",
+      "The installed editor works on the font folders on your computer and saves your work there. You need Node 24 or later. This one command gets the editor and starts it:",
     ownRun: 'Then open http://localhost:9375 and choose "Add font".',
     fonts: "Your fonts stay yours",
     fontsSite: 'On this page, "Add font" reads the .ttf or .otf files you choose inside your browser. They are not sent anywhere.',
@@ -40,12 +45,11 @@ export const WORDS = {
       'On this page: in this browser. "Download my changes" gives you a ZIP of the same files the editor writes into a font\'s moji-editor/ folder. "Start again" clears them.',
     keptOwn:
       "Installed: in the font's own repository, in a folder named moji-editor, so it can be committed with the font. The editor does not build fonts; you or your font's build apply the changes to the source.",
-    more: "Guides and Asanova",
+    more: "Guides and links",
     guideStart: "Getting started",
     guideUse: "Using the editor",
     guideFiles: "Fonts and files",
     asanova: "Asanova, the font on this page",
-    source: "The source on GitHub",
     // try.html
     home: "About Moji Editor",
     nothingSent: "Nothing is uploaded. Your changes, and any font you add, stay in this browser.",
@@ -76,6 +80,9 @@ export const WORDS = {
     phone: "エディターには広い画面が必要です。使うときは、パソコンでこのページを開いてください。",
     frame: "Asanova フォントを開いた Moji Editor",
     picture: "Asanova の文字を開いた Moji Editor。マス目の上に中心線と点があり、左にフォントの文字が並んでいます",
+    letters: "文字一覧",
+    lettersLede: "Asanova フォントのすべての文字です。クリックすると、その文字がエディターで開きます。",
+    lettersPhone: "Asanova フォントのすべての文字です。パソコンでは、クリックするとエディターで開きます。",
     what: "できること",
     whatLede:
       "中心線に太さをつけて描く、コードで作るフォント向けです。線を直すと、太さをつけた形が標準と太字でその場に表示されます。それ以外の TTF や OTF は、輪郭として開きます。",
@@ -86,7 +93,7 @@ export const WORDS = {
     whatSheet: "見比べ用の画像（PNG）を作れます。",
     own: "自分のパソコンで使う",
     ownLede:
-      "インストールしたエディターは、パソコンの中のフォントのフォルダーを開き、作業もそこに保存します。Node 24 以降と pnpm が必要です。",
+      "インストールしたエディターは、パソコンの中のフォントのフォルダーを開き、作業もそこに保存します。Node 24 以降が必要です。次のコマンド一つで、ダウンロードと起動ができます。",
     ownRun: "そのあと http://localhost:9375 を開いて、「Add font」（フォントを追加）を選びます。",
     fonts: "フォントはあなたのもの",
     fontsSite: "このページの「Add font」は、選んだ .ttf や .otf のファイルをブラウザーの中で読み込みます。どこにも送りません。",
@@ -97,12 +104,11 @@ export const WORDS = {
       "このページでは、このブラウザーに保存します。「変更をダウンロード」を押すと、エディターがフォントの moji-editor/ フォルダーに書くのと同じファイルを、ZIP にまとめて受け取れます。保存した内容は「最初からやり直す」で消せます。",
     keptOwn:
       "インストールした場合は、フォントのリポジトリの中の moji-editor フォルダーに保存するので、フォントと一緒にコミットできます。エディターはフォントをビルドしません。変更を元データに反映するのは、ご自身か、フォントのビルドです。",
-    more: "ガイドと Asanova",
+    more: "ガイドとリンク",
     guideStart: "はじめに",
     guideUse: "エディターの使い方",
     guideFiles: "フォントとファイル",
     asanova: "このページのフォント Asanova",
-    source: "GitHub のソースコード",
     home: "Moji Editor について",
     nothingSent: "何もアップロードしません。変更した内容と追加したフォントは、このブラウザーに残ります。",
     download: "変更をダウンロード",
@@ -119,7 +125,7 @@ export const WORDS = {
   },
 };
 
-/** The line under the header, and the page's title and description. */
+/** The page's title and description. */
 export const PAGES = {
   index: {
     en: {

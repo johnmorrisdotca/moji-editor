@@ -4,7 +4,7 @@ import { confirmedGlyphs, type EditFile, unconfirmedWeights } from "../src/model
 
 const [font, flag] = process.argv.slice(2);
 if (!font || !/^[a-z0-9-]+$/.test(font) || (flag && flag !== "--json")) {
-  console.error("usage: node scripts/confirmed.ts <font id> [--json]   (prints the glyphs whose confirmed version is ready for the font)");
+  console.error("usage: moji-editor confirmed <font id> [--json]   (prints the glyphs whose confirmed version is ready for the font)");
   process.exit(1);
 }
 

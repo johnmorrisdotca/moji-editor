@@ -9,6 +9,7 @@ Pick a font, open a character, and drag its lines and curves on a large grid.</p
 
 <p align="center">
   <a href="https://github.com/johnmorrisdotca/moji-editor/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/johnmorrisdotca/moji-editor/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://www.npmjs.com/package/@johnmorrisdotca/moji-editor"><img alt="npm" src="https://img.shields.io/npm/v/@johnmorrisdotca/moji-editor?color=2f5d4a"></a>
   <a href="./LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2f5d4a"></a>
   <img alt="Node 24 or later" src="https://img.shields.io/badge/node-%E2%89%A524-3178c6">
   <img alt="One runtime dependency" src="https://img.shields.io/badge/dependencies-1-2f5d4a">
@@ -46,19 +47,21 @@ The editor does not build fonts. It writes down what you changed, and you or you
 
 **インストールせずに、ブラウザーで試せます。**[公開サイト](https://johnmorrisdotca.github.io/moji-editor/?lang=ja)では、Asanova フォントを開いたエディターを使えます。変更した内容はブラウザーに残り、「変更をダウンロード」でファイルを受け取れます。
 
-**On your own computer,** you need [Node](https://nodejs.org/) 24 or later and [pnpm](https://pnpm.io/).
+**On your own computer,** you need [Node](https://nodejs.org/) 24 or later. This one command gets the editor and starts it; then open `http://localhost:9375`.
 
-**自分のパソコンで使う場合**は、[Node](https://nodejs.org/) 24 以降と [pnpm](https://pnpm.io/) が必要です。
+**自分のパソコンで使う場合**は、[Node](https://nodejs.org/) 24 以降が必要です。次のコマンド一つで、エディターのダウンロードと起動ができます。そのあと `http://localhost:9375` を開きます。
 
 ```sh
-git clone https://github.com/johnmorrisdotca/moji-editor.git
-cd moji-editor && pnpm install
-pnpm start        # http://localhost:9375
+npx @johnmorrisdotca/moji-editor
 ```
 
-No font is built into the editor, so the page opens on **Add font**. If you have no font to hand, run `node e2e/fixture.ts`: it makes some made-up sample fonts in `test-results/fixture`. Give that folder's full path to "Look in a folder".
+To keep it installed, run `npm install -g @johnmorrisdotca/moji-editor` and start it with `moji-editor`. Another port from 9375 to 9399 goes after the command: `moji-editor 9380`.
 
-このエディターにはフォントが入っていないので、最初は「Add font」（フォントを追加）の画面が開きます。手元にフォントがない場合は、`node e2e/fixture.ts` を実行すると、`test-results/fixture` に架空のサンプルフォントがいくつかできます。そのフォルダーのフルパスを「Look in a folder」（フォルダーの中を探す）に入れてください。
+インストールしておく場合は、`npm install -g @johnmorrisdotca/moji-editor` を実行し、`moji-editor` で起動します。ほかのポート（9375〜9399）を使うときは、`moji-editor 9380` のように番号を付けます。
+
+No font is built into the editor, so the page opens on **Add font**. Give the folder that holds your fonts to "Look in a folder".
+
+このエディターにはフォントが入っていないので、最初は「Add font」（フォントを追加）の画面が開きます。フォントの入っているフォルダーの場所を「Look in a folder」（フォルダーの中を探す）に入力してください。
 
 ## Adding a font / フォントの追加
 
@@ -86,13 +89,13 @@ In the font's own repository, in one folder named `moji-editor`, so it can be co
     centre-lines.json                       only for a font drawn from centre lines
 ```
 
-A change is saved about a third of a second after you make it. The editor writes inside `moji-editor/` and nowhere else in your repository. For a read-only font the same files are kept in the editor's `data/overlay/` folder.
+A change is saved about a third of a second after you make it. The editor writes inside `moji-editor/` and nowhere else in your repository. For a read-only font the same files are kept in the editor's own folder, `~/.config/moji-editor/data/overlay/`.
 
-変更すると、約 0.3 秒後に保存されます。リポジトリの中でエディターが書き込むのは `moji-editor/` の中だけです。読み取り専用のフォントの場合は、同じファイルをエディターの `data/overlay/` フォルダーに保存します。
+変更すると、約 0.3 秒後に保存されます。リポジトリの中でエディターが書き込むのは `moji-editor/` の中だけです。読み取り専用のフォントの場合は、同じファイルを、エディター自身のフォルダー `~/.config/moji-editor/data/overlay/` に保存します。
 
-`pnpm confirmed <font id>` lists the characters you have confirmed, with the lines each one replaces. Every file's format is in [Fonts and files](./docs/guides/fonts-and-files.md).
+`moji-editor confirmed <font id>` lists the characters you have confirmed, with the lines each one replaces. Every file's format is in [Fonts and files](./docs/guides/fonts-and-files.md).
 
-`pnpm confirmed <font id>` を実行すると、決定版にした文字と、それぞれが置き換える元の線が一覧で表示されます。各ファイルの形式は[フォントとファイル](./docs/guides/ja/fonts-and-files.md)にあります。
+`moji-editor confirmed <font id>` を実行すると、決定版にした文字と、それぞれが置き換える元の線が一覧で表示されます。各ファイルの形式は[フォントとファイル](./docs/guides/ja/fonts-and-files.md)にあります。
 
 ## Keys / キー操作
 
@@ -158,14 +161,19 @@ The program writes the centre lines file to the path it is given. It is run only
 ## Development / 開発
 
 ```sh
+git clone https://github.com/johnmorrisdotca/moji-editor.git
+cd moji-editor && pnpm install
+pnpm start                                   # the editor from the source, http://localhost:9375
+node e2e/fixture.ts                          # makes made-up sample fonts in test-results/fixture
 pnpm lint && pnpm typecheck && pnpm test     # Biome, TypeScript, Vitest
 pnpm test:browser                            # Playwright, on made-up fonts built in test-results/
+pnpm test:package                            # packs the package, installs it in an empty folder and starts it
 pnpm test:site                               # builds the public site into site/ and tests it
 ```
 
-There is no framework and no bundler: the server removes the types from the TypeScript and the browser loads the modules as they are. See [Contributing](./CONTRIBUTING.md).
+There is no framework and no bundler: the types are removed from the TypeScript and the browser loads the modules as they are. See [Contributing](./CONTRIBUTING.md).
 
-フレームワークもバンドラーも使っていません。サーバーが TypeScript から型の記述を取り除き、ブラウザーがそのモジュールをそのまま読み込みます。詳しくは[開発への参加（英語）](./CONTRIBUTING.md)をご覧ください。
+フレームワークもバンドラーも使っていません。TypeScript から型の記述を取り除くだけで、ブラウザーがそのモジュールをそのまま読み込みます。詳しくは[開発への参加（英語）](./CONTRIBUTING.md)をご覧ください。
 
 ## Licence and credits / ライセンスとクレジット
 
@@ -180,77 +188,130 @@ The editor uses [opentype.js](https://github.com/opentypejs/opentype.js) (MIT) t
 ## The family / ファミリー
 
 <!-- family:start (made by kazoku-family-readme from @johnmorrisdotca/kazoku-ui/family-template; change that, not this) -->
-Moji Editor is one of forty-nine packages, all made for the same site. Each is at
-[github.com/johnmorrisdotca](https://github.com/johnmorrisdotca) or [github.com/spxis](https://github.com/spxis). Each is MIT unless it says otherwise.
+Moji Editor is one of a family of small packages, all made for the same site. [See them all](https://johnmorrisdotca.github.io/).
+Each is at [github.com/johnmorrisdotca](https://github.com/johnmorrisdotca) or [github.com/spxis](https://github.com/spxis). Each is MIT unless it says otherwise.
 
-Moji Editor は、同じサイトのために作られた 49 個のパッケージの一つです。どのパッケージも上の2つのアカウントのどちらかにあります。特に書かれていなければ、ライセンスは MIT です。
+Moji Editor は、同じサイトのために作られた小さなパッケージのファミリーの一つです。すべてのパッケージは[一覧ページ](https://johnmorrisdotca.github.io/)で見られます。どのパッケージも上の2つのアカウントのどちらかにあります。特に書かれていなければ、ライセンスは MIT です。
 
-**Games — board / ボードゲーム**
+**Fonts / フォント**
+
+- [Asanova](https://github.com/johnmorrisdotca/asanova) (アサノヴァ), [demo](https://johnmorrisdotca.github.io/asanova/): a single-case Latin and kana display font.
+  欧文大文字とかなの見出し用書体。
+- [Dotastra](https://github.com/johnmorrisdotca/dotastra) (ドタストラ), [demo](https://johnmorrisdotca.github.io/dotastra/): an alphabet of bars and dots.
+  棒と点だけのアルファベットのフォント。
+- [Kamon Font](https://github.com/johnmorrisdotca/kamon-font) (家紋フォント), [demo](https://johnmorrisdotca.github.io/kamon-font/): Japanese family crests as a font. Not on npm yet.
+  日本の家紋を収録したフォント。npm ではまだ公開していません。
+- [Microma JP](https://github.com/johnmorrisdotca/michroma-jp) (ミクロマ), [demo](https://johnmorrisdotca.github.io/michroma-jp/): a wide Latin and kana display font.
+  横長の欧文・かなの見出し用書体。
+- [Moji Editor](https://github.com/johnmorrisdotca/moji-editor) (文字エディター), [demo](https://johnmorrisdotca.github.io/moji-editor/): an open-source glyph editor.
+  フォントの字形を描くオープンソースのエディター。
+
+**Games / ゲーム**
 
 - [Domino](https://github.com/johnmorrisdotca/domino) (ドミノ), [demo](https://johnmorrisdotca.github.io/domino/): dominoes and Mexican Train.
   ドミノとメキシカントレイン。
 - [Gunjin](https://github.com/johnmorrisdotca/gunjin) (軍人), [demo](https://johnmorrisdotca.github.io/gunjin/): hidden-rank strategy games.
   駒の階級を隠して遊ぶ戦略ゲーム。
-- [Narabe](https://github.com/johnmorrisdotca/narabe) (並べ), [demo](https://johnmorrisdotca.github.io/narabe/): abstract board games on one engine.
-  一つのエンジンで動くアブストラクトゲーム。
-- [Sugoroku](https://github.com/johnmorrisdotca/sugoroku) (双六), [demo](https://johnmorrisdotca.github.io/sugoroku/): backgammon and its variants.
-  バックギャモンとその派生ルール。
-- [Tenka](https://github.com/johnmorrisdotca/tenka) (天下), [demo](https://johnmorrisdotca.github.io/tenka/): a conquest game on a real map.
-  実際の地図で遊ぶ征服ゲーム。
-
-**Games — cards & tiles / カードと牌のゲーム**
-
-- [Fuda Cards](https://github.com/johnmorrisdotca/fuda-cards) (札), [demo](https://johnmorrisdotca.github.io/fuda-cards/): frames for collectible cards.
-  コレクション用のカード枠。
 - [Hitotsu](https://github.com/johnmorrisdotca/hitotsu) (一つ), [demo](https://johnmorrisdotca.github.io/hitotsu/): a coloured-card shedding game.
   色つきのカードを出し切るゲーム。
-- [Jarajara](https://github.com/johnmorrisdotca/jarajara) (ジャラジャラ), [demo](https://johnmorrisdotca.github.io/jarajara/): mahjong tiles as SVG.
-  SVG の麻雀牌。
-- [Kumimoji](https://github.com/johnmorrisdotca/kumimoji) (組み文字), [demo](https://johnmorrisdotca.github.io/kumimoji/): a fast crossword tile game.
-  文字タイルをクロスワードのように並べて速さを競うゲーム。
-- [Toranpu](https://github.com/johnmorrisdotca/toranpu) (トランプ), [demo](https://johnmorrisdotca.github.io/toranpu/): playing cards and solitaire.
-  トランプとソリティア。
-
-**Games — puzzles / パズルゲーム**
-
 - [Houseki](https://github.com/johnmorrisdotca/houseki) (宝石), [demo](https://johnmorrisdotca.github.io/houseki/): gem matching puzzles.
   宝石をそろえるパズル。
+- [Jarajara](https://github.com/johnmorrisdotca/jarajara) (ジャラジャラ), [demo](https://johnmorrisdotca.github.io/jarajara/): mahjong tiles as SVG.
+  SVG の麻雀牌。
 - [Jirai](https://github.com/johnmorrisdotca/jirai) (地雷), [demo](https://johnmorrisdotca.github.io/jirai/): minesweeper with no guessing.
   当てずっぽうに頼らず解けるマインスイーパー。
 - [Karakuri](https://github.com/johnmorrisdotca/karakuri) (からくり), [demo](https://johnmorrisdotca.github.io/karakuri/): eight hyper-casual puzzles.
   手軽に遊べる8種類のパズル。
 - [Kazu](https://github.com/johnmorrisdotca/kazu) (数), [demo](https://johnmorrisdotca.github.io/kazu/): Sudoku and other number puzzles.
   ナンプレなどの数字パズル。
+- [Korokoro](https://github.com/johnmorrisdotca/korokoro) (コロコロ), [demo](https://johnmorrisdotca.github.io/korokoro/): dice and their odds.
+  ダイスと出目の確率。
+- [Kumimoji](https://github.com/johnmorrisdotca/kumimoji) (組み文字), [demo](https://johnmorrisdotca.github.io/kumimoji/): a fast crossword tile game.
+  文字タイルをクロスワードのように並べて速さを競うゲーム。
 - [Kyuubu](https://github.com/johnmorrisdotca/kyuubu) (キューブ), [demo](https://johnmorrisdotca.github.io/kyuubu/): a cube puzzle, 2×2 to 7×7.
   回して遊ぶキューブパズル（2×2〜7×7）。
 - [Meikyuu](https://github.com/johnmorrisdotca/meikyuu) (迷宮), [demo](https://johnmorrisdotca.github.io/meikyuu/): mazes on grids of many shapes.
   さまざまな形のマスで作る迷路。
+- [Narabe](https://github.com/johnmorrisdotca/narabe) (並べ), [demo](https://johnmorrisdotca.github.io/narabe/): abstract board games on one engine.
+  一つのエンジンで動くアブストラクトゲーム。
+- [Sugoroku](https://github.com/johnmorrisdotca/sugoroku) (双六), [demo](https://johnmorrisdotca.github.io/sugoroku/): backgammon and its variants.
+  バックギャモンとその派生ルール。
 - [Suido](https://github.com/johnmorrisdotca/suido) (水道), [demo](https://johnmorrisdotca.github.io/suido/): a pipe puzzle.
   パイプをつなぐパズル。
+- [Tenka](https://github.com/johnmorrisdotca/tenka) (天下), [demo](https://johnmorrisdotca.github.io/tenka/): a conquest game on a real map.
+  実際の地図で遊ぶ征服ゲーム。
 - [Tobiishi](https://github.com/johnmorrisdotca/tobiishi) (飛び石), [demo](https://johnmorrisdotca.github.io/tobiishi/): peg solitaire.
   ペグ・ソリティア。
+- [Toranpu](https://github.com/johnmorrisdotca/toranpu) (トランプ), [demo](https://johnmorrisdotca.github.io/toranpu/): playing cards and solitaire.
+  トランプとソリティア。
 - [Tsunagi](https://github.com/johnmorrisdotca/tsunagi) (繋ぎ), [demo](https://johnmorrisdotca.github.io/tsunagi/): a connect-the-pairs puzzle.
   線をつなぐ論理パズル。
 
-**Games — dice & random / ダイスと乱数**
+**Drawings / 図とイラスト**
 
-- [Korokoro](https://github.com/johnmorrisdotca/korokoro) (コロコロ), [demo](https://johnmorrisdotca.github.io/korokoro/): dice and their odds.
-  ダイスと出目の確率。
-- [Tane](https://github.com/johnmorrisdotca/tane) (種), [demo](https://johnmorrisdotca.github.io/tane/): seeded random numbers.
-  シード値で再現できる乱数。
+- [Chizu](https://github.com/johnmorrisdotca/chizu) (地図), [demo](https://johnmorrisdotca.github.io/chizu/): maps of the world and its regions.
+  世界と各地域の地図。
+- [Dougu Sports](https://github.com/johnmorrisdotca/dougu-sports) (道具), [demo](https://johnmorrisdotca.github.io/dougu-sports/): sports emblems and gear as SVG.
+  SVG のスポーツのエンブレムと用具。
+- [Fuda Cards](https://github.com/johnmorrisdotca/fuda-cards) (札), [demo](https://johnmorrisdotca.github.io/fuda-cards/): frames for collectible cards.
+  コレクション用のカード枠。
+- [Hako Devices](https://github.com/johnmorrisdotca/hako-devices) (箱), [demo](https://johnmorrisdotca.github.io/hako-devices/): computer, phone and console drawings.
+  コンピューター、携帯電話、ゲーム機の図。
+- [Hata](https://github.com/johnmorrisdotca/hata) (旗), [demo](https://johnmorrisdotca.github.io/hata/): flags as SVG.
+  SVG の旗。
+- [Kamon Crests](https://github.com/johnmorrisdotca/kamon-crests) (家紋), [demo](https://johnmorrisdotca.github.io/kamon-crests/): Japanese family crests as SVG.
+  日本の家紋を SVG で。
+- [Koyomi Calendars](https://github.com/johnmorrisdotca/koyomi-calendars) (暦), [demo](https://johnmorrisdotca.github.io/koyomi-calendars/): calendar icons and calendars as SVG.
+  SVG のカレンダーアイコンと月間カレンダー。
+- [Kyogijo Stadiums](https://github.com/johnmorrisdotca/kyogijo-stadiums) (競技場), [demo](https://johnmorrisdotca.github.io/kyogijo-stadiums/): sports venues drawn to scale.
+  縮尺どおりに描いた競技場。
+- [Senshu Jerseys](https://github.com/johnmorrisdotca/senshu-jerseys) (選手), [demo](https://johnmorrisdotca.github.io/senshu-jerseys/): sports jerseys and kits as SVG.
+  SVG のスポーツ用ジャージとユニフォーム。
+- [Taisen Brackets](https://github.com/johnmorrisdotca/taisen-brackets) (対戦), [demo](https://johnmorrisdotca.github.io/taisen-brackets/): tournament brackets as SVG.
+  SVG のトーナメント表。
 
-**Language / ことばと文字**
+**Look-ups / 辞典・データ**
 
 - [Bushu](https://github.com/johnmorrisdotca/bushu) (部首), [demo](https://johnmorrisdotca.github.io/bushu/): find a kanji by its parts.
   漢字を部品から探す。
-- [Hikidashi](https://github.com/johnmorrisdotca/hikidashi) (引き出し), [demo](https://johnmorrisdotca.github.io/hikidashi/): tools for Japanese text.
-  日本語の文章に使える小さなツール。
+- [Darekana](https://github.com/johnmorrisdotca/darekana) (誰かな), [demo](https://johnmorrisdotca.github.io/darekana/): Japanese family names looked up.
+  日本の名字を調べる。
 - [Jisho](https://github.com/johnmorrisdotca/jisho) (辞書), [demo](https://johnmorrisdotca.github.io/jisho/): Japanese words and kanji.
   日本語の単語と漢字。
+- [Kinshu](https://github.com/johnmorrisdotca/kinshu) (金種), [demo](https://johnmorrisdotca.github.io/kinshu/): currencies, cash and exchange rates.
+  通貨、現金、為替レート。
 - [Kotoba](https://github.com/johnmorrisdotca/kotoba) (言葉), [demo](https://johnmorrisdotca.github.io/kotoba/): word lists and word-game rules.
   単語リストとことば遊びのルール。
+- [Kuni](https://github.com/johnmorrisdotca/kuni) (国), [demo](https://johnmorrisdotca.github.io/kuni/): countries and their regions.
+  世界の国と行政区画。
+- [Meigen Sports](https://github.com/johnmorrisdotca/meigen-sports) (名言), [demo](https://johnmorrisdotca.github.io/meigen-sports/): sports quotations and history.
+  スポーツの名言と歴史。
 - [Nanori](https://github.com/johnmorrisdotca/nanori) (名乗り), [demo](https://johnmorrisdotca.github.io/nanori/): Japanese names for test data.
   テストデータ用の日本人の名前。
+
+**Text tools / テキストツール**
+
+- [Address Plus](https://github.com/johnmorrisdotca/address-plus) (アドレスプラス), [demo](https://johnmorrisdotca.github.io/address-plus/): address parsing and formatting.
+  住所の解析と整形。
+- [Dokokana](https://github.com/johnmorrisdotca/dokokana) (どこかな), [demo](https://johnmorrisdotca.github.io/dokokana/): Japanese name search.
+  日本人の名前の検索。
+- [Hikidashi](https://github.com/johnmorrisdotca/hikidashi) (引き出し), [demo](https://johnmorrisdotca.github.io/hikidashi/): tools for Japanese text.
+  日本語の文章に使える小さなツール。
+- [Kirimoji](https://github.com/johnmorrisdotca/kirimoji) (切り文字), [demo](https://johnmorrisdotca.github.io/kirimoji/): a Japanese word splitter, with readings.
+  日本語の文章の分かち書きと読み。
+- [Korasiku](https://github.com/johnmorrisdotca/korasiku) (コラシック), [demo](https://johnmorrisdotca.github.io/korasiku/): many terms found in a text at once.
+  文章の中の多くの語をまとめて検索。
+- [Ludishtein](https://github.com/johnmorrisdotca/ludishtein) (ルーディシュタイン), [demo](https://johnmorrisdotca.github.io/ludishtein/): the closest word in a list.
+  いちばん近い単語の検索。
+
+**Developer tools / 開発ツール**
+
+- [REST in Pieces](https://github.com/spxis/rest-in-pieces) (レスト・イン・ピーシーズ), [demo](https://spxis.github.io/rest-in-pieces/): seeded test data and REST APIs.
+  シード値で再現できるテストデータと REST API。
+- [SumiLabu Client](https://github.com/johnmorrisdotca/sumilabu-client) (スミラブ・クライアント), [demo](https://johnmorrisdotca.github.io/sumilabu-client/): a ticket and telemetry client.
+  チケットとテレメトリーのクライアント。
+- [Tane](https://github.com/johnmorrisdotca/tane) (種), [demo](https://johnmorrisdotca.github.io/tane/): seeded random numbers.
+  シード値で再現できる乱数。
 
 **Space Program X**
 
@@ -263,61 +324,8 @@ Moji Editor は、同じサイトのために作られた 49 個のパッケー�
 - [Wakusei Planets](https://github.com/johnmorrisdotca/wakusei-planets) (惑星), [demo](https://johnmorrisdotca.github.io/wakusei-planets/): the Sun, planets and moons.
   太陽、惑星、衛星。
 
-**Geography & data / 地理とデータ**
 
-- [Address Plus](https://github.com/johnmorrisdotca/address-plus) (アドレスプラス), [demo](https://johnmorrisdotca.github.io/address-plus/): address parsing and formatting.
-  住所の解析と整形。
-- [Chizu](https://github.com/johnmorrisdotca/chizu) (地図), [demo](https://johnmorrisdotca.github.io/chizu/): maps of the world and its regions.
-  世界と各地域の地図。
-- [Hako Devices](https://github.com/johnmorrisdotca/hako-devices) (箱), [demo](https://johnmorrisdotca.github.io/hako-devices/): computer, phone and console drawings.
-  コンピューター、携帯電話、ゲーム機の図。
-- [Hata](https://github.com/johnmorrisdotca/hata) (旗), [demo](https://johnmorrisdotca.github.io/hata/): flags as SVG.
-  SVG の旗。
-- [Kinshu](https://github.com/johnmorrisdotca/kinshu) (金種), [demo](https://johnmorrisdotca.github.io/kinshu/): currencies, cash and exchange rates.
-  通貨、現金、為替レート。
-- [Koyomi Calendars](https://github.com/johnmorrisdotca/koyomi-calendars) (暦), [demo](https://johnmorrisdotca.github.io/koyomi-calendars/): calendar icons and calendars as SVG.
-  SVG のカレンダーアイコンと月間カレンダー。
-- [Kuni](https://github.com/johnmorrisdotca/kuni) (国), [demo](https://johnmorrisdotca.github.io/kuni/): countries and their regions.
-  世界の国と行政区画。
+**This package is Moji Editor.** All the demos share one header and footer and link to each other.
 
-**Sports / スポーツ**
-
-- [Dougu Sports](https://github.com/johnmorrisdotca/dougu-sports) (道具), [demo](https://johnmorrisdotca.github.io/dougu-sports/): sports emblems and gear as SVG.
-  SVG のスポーツのエンブレムと用具。
-- [Kyogijo Stadiums](https://github.com/johnmorrisdotca/kyogijo-stadiums) (競技場), [demo](https://johnmorrisdotca.github.io/kyogijo-stadiums/): sports venues drawn to scale.
-  縮尺どおりに描いた競技場。
-- [Meigen Sports](https://github.com/johnmorrisdotca/meigen-sports) (名言), [demo](https://johnmorrisdotca.github.io/meigen-sports/): sports quotations and history.
-  スポーツの名言と歴史。
-- [Senshu Jerseys](https://github.com/johnmorrisdotca/senshu-jerseys) (選手), [demo](https://johnmorrisdotca.github.io/senshu-jerseys/): sports jerseys and kits as SVG.
-  SVG のスポーツ用ジャージとユニフォーム。
-- [Taisen Brackets](https://github.com/johnmorrisdotca/taisen-brackets) (対戦), [demo](https://johnmorrisdotca.github.io/taisen-brackets/): tournament brackets as SVG.
-  SVG のトーナメント表。
-
-**Emblems & heraldry / 紋章と図案**
-
-- [Kamon Crests](https://github.com/johnmorrisdotca/kamon-crests) (家紋), [demo](https://johnmorrisdotca.github.io/kamon-crests/): Japanese family crests as SVG.
-  日本の家紋を SVG で。
-
-**Fonts / フォント**
-
-- [Asanova](https://github.com/johnmorrisdotca/asanova) (アサノヴァ), [demo](https://johnmorrisdotca.github.io/asanova/): a single-case Latin and kana display font.
-  欧文大文字とかなの見出し用書体。
-- [Kamon Font](https://github.com/johnmorrisdotca/kamon-font) (家紋フォント), [demo](https://johnmorrisdotca.github.io/kamon-font/): Japanese family crests as a font. Not on npm yet.
-  日本の家紋を収録したフォント。npm ではまだ公開していません。
-- [Microma JP](https://github.com/johnmorrisdotca/michroma-jp) (ミクロマ), [demo](https://johnmorrisdotca.github.io/michroma-jp/): a wide Latin and kana display font.
-  横長の欧文・かなの見出し用書体。
-- [Moji Editor](https://github.com/johnmorrisdotca/moji-editor) (文字エディター), [demo](https://johnmorrisdotca.github.io/moji-editor/): an open-source glyph editor.
-  フォントの字形を描くオープンソースのエディター。
-
-**Developer tools / 開発ツール**
-
-- [REST in Pieces](https://github.com/spxis/rest-in-pieces) (レスト・イン・ピーシーズ), [demo](https://spxis.github.io/rest-in-pieces/): seeded test data and REST APIs.
-  シード値で再現できるテストデータと REST API。
-- [SumiLabu Client](https://github.com/johnmorrisdotca/sumilabu-client) (スミラブ・クライアント), [demo](https://johnmorrisdotca.github.io/sumilabu-client/): a ticket and telemetry client.
-  チケットとテレメトリーのクライアント。
-
-
-**This package is Moji Editor.** All forty-nine demos share one header and footer and link to each other.
-
-**このパッケージは Moji Editor です。** 49 個のデモはすべて同じヘッダーとフッターを使い、どのデモからもほかのデモに移れます。
+**このパッケージは Moji Editor です。** デモはすべて同じヘッダーとフッターを使っていて、どのデモからもほかのデモに移れます。
 <!-- family:end -->

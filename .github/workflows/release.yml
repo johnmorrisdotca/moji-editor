@@ -1,0 +1,118 @@
+name: Release
+# Pushing a version tag (vX.Y.Z, the same as package.json's version) checks the package, publishes it to npm with
+# provenance, and makes a GitHub release whose notes are that version's section of CHANGELOG.md.
+#
+# npm publishing uses trusted publishing (OIDC from GitHub Actions): no token and no secret. The package's trusted
+# publisher is configured on npmjs.com (the package's Settings > Trusted Publisher > GitHub Actions, repository
+# johnmorrisdotca/moji-editor, workflow release.yml), so this file keeps that name.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+# A release runs to the end once started; a second push of the same tag waits for it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: The tag is the version, and the changelog has its notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # This job installs nothing, so there is no pnpm store for setup-node to look for.
+          package-manager-cache: false
+      - name: Compare the tag with package.json and CHANGELOG.md
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error title=Version mismatch::The tag $GITHUB_REF_NAME is not package.json's version, $VERSION."
+            exit 1
+          fi
+          node scripts/release-notes.ts "$VERSION" > /dev/null
+
+  checks:
+    name: Checks
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  npm:
+    name: Publish to npm
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets npm exchange GitHub's OIDC token for a short-lived publish credential, and sign the provenance.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          # Node 24's npm is 11.x, which publishes by trusted publishing when no NODE_AUTH_TOKEN is set.
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Publish, unless this version is already on npm
+        run: |
+          NAME="$(node -p "require('./package.json').name")"
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "::notice title=Already on npm::$NAME@$VERSION is already on npm, so it is not published again."
+            exit 0
+          fi
+          # npm's listing can lag a publish made by hand from the Mac by minutes, so the check above can miss it;
+          # npm then refuses with "cannot publish over the previously published versions", which means done.
+          # Plain versions only: this package never publishes an alpha, beta or other pre-release, and every release is "latest".
+          case "$VERSION" in *-*|*+*)
+            echo "::error title=Not a plain version::$VERSION has a pre-release part; release a plain x.y.z version."
+            exit 1 ;;
+          esac
+          TAG=latest
+          if ! npm publish --provenance --access public --ignore-scripts --tag "$TAG" 2> publish.log; then
+            cat publish.log
+            if grep -qiE "cannot publish over (the )?previously (published|staged)" publish.log; then
+              echo "::notice title=Already on npm::$NAME@$VERSION was already published, so it is not published again."
+              exit 0
+            fi
+            exit 1
+          fi
+
+  release:
+    name: GitHub release
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # This job installs nothing, so there is no pnpm store for setup-node to look for.
+          package-manager-cache: false
+      - name: Make the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          node scripts/release-notes.ts "$VERSION" > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

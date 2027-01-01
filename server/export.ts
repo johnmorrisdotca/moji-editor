@@ -5,8 +5,9 @@ import { storeOf } from "./store.ts";
 const [flag, id] = process.argv.slice(2);
 if (flag && (flag !== "--to-folder" || !id)) {
   console.error(
-    "usage: node server/export.ts                      (run each listed font's script again for its centre lines)\n" +
-      "       node server/export.ts --to-folder <font id>  (and put them in the font's moji-editor folder, to commit there)",
+    "usage: moji-editor export                        (run each listed font's script again for its centre lines)\n" +
+      "       moji-editor export --to-folder <font id>  (and put them in the font's moji-editor folder, to commit there)\n" +
+      "In the source, pnpm export does the same.",
   );
   process.exit(1);
 }

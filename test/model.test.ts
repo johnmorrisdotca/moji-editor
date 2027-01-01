@@ -76,6 +76,13 @@ describe("glyph documents", () => {
     expect(bold.shift).toBeCloseTo(81.12, 0);
   });
 
+  it("keeps hundredths on both sides of the built ink width", () => {
+    const doc = docFromGlyph(glyph(AMP, 105, { sides: [62.12, 62.23] }));
+    expect(docMetrics(doc).advance).toBe(869.35);
+    doc.sides[0] -= 0.01;
+    expect(docMetrics(doc).advance).toBe(869.34);
+  });
+
   it("uses a fixed advance when the glyph has one, and the font's own for an outline", () => {
     expect(docMetrics(docFromGlyph(glyph(AMP, 105, { advance: 671 }))).advance).toBe(671);
     const o = docFromOutline("M0 0 H100 V700 H0 Z", 180);
