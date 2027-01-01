@@ -260,7 +260,9 @@ export function docMetrics(doc: Doc): { box: Box | null; shift: number; advance:
   const box = docBounds(doc);
   if (doc.mode === "outline") return { box, shift: 0, advance: doc.advance ?? 0 };
   if (!box) return { box, shift: 0, advance: doc.advance ?? 0 };
-  return { box, shift: doc.sides[0] - box.x0, advance: doc.advance ?? Math.round(box.x1 - box.x0 + doc.sides[0] + doc.sides[1]) };
+  const width = Math.round(box.x1 - box.x0);
+  const advance = doc.advance ?? Math.round((width + doc.sides[0] + doc.sides[1]) * 100) / 100;
+  return { box, shift: doc.sides[0] - box.x0, advance };
 }
 
 type Both = { x: number; y: number };
@@ -296,6 +298,22 @@ export function centreInk(doc: Doc, whole: boolean): boolean {
   if (left === doc.sides[0]) return false;
   doc.sides = [left, Math.round((doc.sides[0] + doc.sides[1] - left) * 100) / 100];
   return true;
+}
+
+/**
+ * What a side space or advance box says: a number, a sum (62+10), a change of the number there now (+10), or the same
+ * as another glyph (=n, =n+10; =|n takes n's other side). Null for anything else.
+ */
+export function spaceValue(text: string, now: number, of: (char: string, other: boolean) => number | null): number | null {
+  const typed = text.replace(/\s/g, "");
+  const copy = /^=(\|?)(.)((?:[+-]\d*\.?\d+)*)$/u.exec(typed);
+  const sum = copy ? null : /^([+-]?\d*\.?\d+)((?:[+-]\d*\.?\d+)*)$/.exec(typed);
+  if (!copy && !sum) return null;
+  const [first, rest] = sum ? [sum[1] as string, sum[2] as string] : ["", (copy as RegExpExecArray)[3] as string];
+  const base = copy ? of(copy[2] as string, copy[1] === "|") : first.startsWith("+") ? now + Number(first) : Number(first);
+  if (base === null) return null;
+  const total = (rest.match(/[+-][\d.]+/g) ?? []).reduce((t, v) => t + Number(v), base);
+  return Number.isFinite(total) && Math.abs(total) <= 1e5 ? Math.round(total * 100) / 100 + 0 : null;
 }
 
 /**

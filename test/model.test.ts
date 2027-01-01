@@ -32,6 +32,7 @@ import {
   roundMoved,
   sameLines,
   sameShape,
+  spaceValue,
   type Tag,
   unconfirmedWeights,
   unfitDoc,
@@ -73,6 +74,13 @@ describe("glyph documents", () => {
     const bold = docMetrics(docFromGlyph(glyph(AMP, 130)));
     expect(bold.advance).toBe(889);
     expect(bold.shift).toBeCloseTo(81.12, 0);
+  });
+
+  it("keeps hundredths on both sides of the built ink width", () => {
+    const doc = docFromGlyph(glyph(AMP, 105, { sides: [62.12, 62.23] }));
+    expect(docMetrics(doc).advance).toBe(869.35);
+    doc.sides[0] -= 0.01;
+    expect(docMetrics(doc).advance).toBe(869.34);
   });
 
   it("uses a fixed advance when the glyph has one, and the font's own for an outline", () => {
@@ -592,5 +600,22 @@ describe("what differs between two drawings of a glyph", () => {
     const longer = versionDiff(was, docFromGlyph(glyph(`${AMP} L700 340`, 105)));
     expect(longer.at(-1)).toContain("are not compared one to one");
     expect(longer).toContain("Points moved: none");
+  });
+});
+
+describe("a side space box", () => {
+  const sides: Record<string, [number, number]> = { n: [60, 50], "8": [45, 45] };
+  const read = (text: string, side = 0) => spaceValue(text, 62, (c, other) => sides[c]?.[other ? 1 - side : side] ?? null);
+
+  it("takes a number, a sum, and a change of what is there", () => {
+    expect(["40", "-10", "62+10", "62 - 10", "+10", "+10-4", "1.5+1"].map((t) => read(t))).toEqual([40, -10, 72, 52, 72, 68, 2.5]);
+  });
+
+  it("takes another glyph's value, or its other side", () => {
+    expect([read("=n"), read("=n", 1), read("=|n"), read("=n+10"), read("=8-5"), read("= n")]).toEqual([60, 50, 50, 70, 40, 60]);
+  });
+
+  it("refuses anything else", () => {
+    for (const t of ["", "wide", "=", "=z", "=nn", "10+", "1e9", "999999", "=n*2"]) expect(read(t), t).toBeNull();
   });
 });

@@ -3452,3 +3452,212 @@ test("the grid, the strip and the side bar draw a character from the saved work 
   await expect(drawn).toHaveCount(0);
   await expect(cell.locator("> span")).toHaveText("&");
 });
+
+test("holding Space shows the letters filled and nothing else", async ({ page }) => {
+  await openAmpersand(page);
+  await page.locator("#other").getByRole("button", { name: "Beside" }).click();
+  await expect(page.locator("#canvas g.other")).toHaveCount(2);
+  await page.keyboard.press("f");
+  await expect(page.locator("#canvas .own")).toHaveCount(0);
+  await page.keyboard.down("Space");
+  await expect(page.locator("#canvas")).toHaveClass(/filled/);
+  await expect(page.locator("#canvas path.own").first()).toHaveCSS("stroke", "rgb(16, 29, 41)");
+  await expect(page.locator("#canvas g.ghost path.ink").first()).toHaveCSS("stroke-opacity", "1");
+  for (const hidden of ["rect.pt, circle.pt", "path.cl", ".guide", ".metric", ".rulers"])
+    await expect(page.locator(`#canvas :is(${hidden})`).first()).toBeHidden();
+  await shot(page, "50-filled.png");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#canvas")).not.toHaveClass(/filled/);
+  await expect(page.locator("#canvas path.cl").first()).toBeVisible();
+  await expect(page.locator("#canvas .own")).toHaveCount(0);
+});
+
+test("Check rings the small slips, follows the edit, lists the glyphs and can be put away", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  const marks = page.locator("#canvas circle.mark");
+  await expect(marks).toHaveCount(0);
+  await tab(page, "Glyph");
+  await page.locator('[data-k="d:0"]').fill("M70 0 V700 M530 0 V700 M70 350 H612");
+  await page.locator('[data-k="d:0"]').blur();
+  await expect(marks).toHaveCount(1);
+  await expect(page.locator("#canvas text.mk")).toHaveText("end sticks out 12");
+  await shot(page, "51-check.png");
+  await page.locator("#filters").getByRole("button", { name: "To check" }).click();
+  await expect(page.locator('#grid .cell[title^="U+0048"]')).toBeVisible();
+  await expect(page.locator('#grid .cell[title^="U+0045"]')).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(marks).toHaveCount(0);
+  await expect(page.locator("#view-marks")).not.toHaveClass(/on/);
+  const kept = () => JSON.parse(readFileSync(join(folder("sample-lines"), "font.json"), "utf8"));
+  await expect.poll(() => kept().view?.marks).toBe(false);
+  await page.reload();
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await expect(marks).toHaveCount(0);
+  await page.locator("#view-marks").click();
+  await expect(marks).toHaveCount(1);
+  await page.getByRole("button", { name: "Sample Outline" }).click();
+  await expect(page.locator("#view-marks")).toBeHidden();
+});
+
+test("To check follows edits, undo, saved drawings and reverts without changing the filter", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0045");
+  const title = page.locator("#glyph-title");
+  const cell = page.locator('#grid .cell[data-key="0048"]');
+  await expect(title).toContainText("U+0045");
+  await page.locator("#filters").getByRole("button", { name: "To check" }).click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#search").fill("H");
+  await expect(title).toContainText("U+0048");
+  await tab(page, "Glyph");
+  await page.locator('[data-k="d:0"]').fill("M70 0 V700 M530 0 V700 M70 350 H612");
+  await page.locator('[data-k="d:0"]').blur();
+  await expect(cell).toBeVisible();
+  await page.locator("#undo").click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#redo").click();
+  await expect(cell).toBeVisible();
+  await page.locator("#search").fill("E");
+  await expect(title).toContainText("U+0045");
+  await cell.click();
+  await expect(title).toContainText("U+0048");
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#revert").click();
+  await expect(cell).toHaveCount(0);
+  await page.locator("#search").fill("A");
+  await expect(title).toContainText("U+0041");
+  await expect(cell).toHaveCount(0);
+});
+
+test("space a glyph by dragging its edges and by typing sums", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await tab(page, "Glyph");
+  const left = page.locator('[data-k="side-l"]');
+  const right = page.locator('[data-k="side-r"]');
+  // H is drawn from 0 to 600 across, with 50 on each side: the edges are at -50 and 650.
+  await expect(left).toHaveValue("50");
+  const over = await client(page, 650, 200);
+  await page.mouse.move(over.x, over.y);
+  await expect(page.locator("#canvas")).toHaveClass(/edge/);
+  await dragOn(page, [650, 200], [690, 200]);
+  await expect(right).toHaveValue("90");
+  await expect(left).toHaveValue("50");
+  await dragOn(page, [-50, 200], [-80, 200]);
+  await expect(left).toHaveValue("80");
+  await expect(right).toHaveValue("90");
+  await shot(page, "52-spacing.png");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(left).toHaveValue("50");
+
+  const type = async (box: typeof left, text: string) => {
+    await box.fill(text);
+    await box.press("Enter");
+  };
+  await type(left, "+10");
+  await expect(left).toHaveValue("60");
+  await type(left, "=E+5");
+  await expect(left).toHaveValue("50");
+  await type(right, "=|E");
+  await expect(right).toHaveValue("45");
+  await type(right, "wide");
+  await expect(right).toHaveValue("45");
+  await expect(page.locator("#notice")).toContainText("=n");
+  await right.click();
+  await right.press("ArrowUp");
+  await right.press("Shift+ArrowUp");
+  await expect(right).toHaveValue("56");
+
+  await type(left, "50.25");
+  await dragOn(page, [656, 200], [676, 200]);
+  await expect(page.locator('[data-k="advance"]')).toHaveAttribute("placeholder", "726.25 auto");
+  await expect(page.locator("#preview rect.pick.on").first()).toHaveAttribute("width", "726.25");
+});
+
+test("dragging the advance of an empty glyph gives it a width in one undo step", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0020");
+  await expect(page.locator("#glyph-title")).toContainText("U+0020");
+  await tab(page, "Glyph");
+  const advance = page.locator('[data-k="advance"]');
+  await advance.fill("");
+  await advance.press("Enter");
+  await expect(advance).toHaveAttribute("placeholder", "0 auto");
+  await dragOn(page, [0, 200], [120, 200]);
+  await expect(advance).toHaveValue("120");
+  await page.locator("#undo").click();
+  await expect(advance).toHaveValue("");
+  await page.locator("#redo").click();
+  await expect(advance).toHaveValue("120");
+});
+
+for (const change of ["a newer edit", "a different font"]) {
+  test(`a late spacing copy cannot overwrite ${change} or add an undo step`, async ({ page }) => {
+    await page.goto("/#sample-outline/Regular/0041");
+    const title = page.locator("#glyph-title");
+    await expect(title).toContainText("U+0041");
+    await tab(page, "Glyph");
+    const advance = page.locator('[data-k="advance"]');
+    const url = "**/api/fonts/sample-outline/Regular/outlines?*keys=0046";
+    const held = Promise.withResolvers<void>();
+    await page.route(url, async (route) => {
+      await held.promise;
+      await route.continue();
+    });
+    const pending = page.waitForRequest(url);
+    await advance.fill("=F");
+    await advance.press("Enter");
+    await pending;
+    if (change === "a newer edit") {
+      await advance.fill("777");
+      await advance.press("Enter");
+    } else {
+      await page.locator('#fonts [data-font="sample-lines"]').click();
+      await expect(title).toContainText("Sample Lines Regular");
+      await page.locator("#search").fill("A");
+      await expect(title).toContainText("U+0041");
+    }
+    const response = page.waitForResponse(url);
+    held.resolve();
+    await (await response).finished();
+    if (change === "a newer edit") {
+      await expect(advance).toHaveValue("777");
+      await page.locator("#undo").click();
+      await expect(advance).toHaveValue("580");
+    }
+    await expect(page.locator("#undo")).toBeDisabled();
+  });
+}
+
+test("a failed save leaves the previous letter and weight selected after a preview click", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await page.locator("#preview-text").fill("HM");
+  await tab(page, "Glyph");
+  await page.route("**/api/edits/sample-lines/*", (route) => route.abort());
+  const left = page.locator('[data-k="side-l"]');
+  await left.fill("77");
+  await left.press("Enter");
+  await page.locator('#preview rect.pick[data-k="004D"][data-w="Bold"]').click();
+  await expect(page.locator("#status")).toContainText("Could not save");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "0048");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-w", "Regular");
+  await expect(left).toHaveValue("77");
+  await page.unroute("**/api/edits/sample-lines/*");
+});
+
+test("click a letter of the preview text to edit it, in that row's weight", async ({ page }) => {
+  await page.goto("/#sample-lines/Regular/0048");
+  await expect(page.locator("#glyph-title")).toContainText("U+0048");
+  await page.locator("#preview-text").fill("HAM");
+  const picks = page.locator("#preview rect.pick");
+  await expect(picks).toHaveCount(6);
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "0048");
+  await page.locator('#preview rect.pick[data-k="004D"][data-w="Regular"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+004D");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-k", "004D");
+  await page.locator('#preview rect.pick[data-k="0041"][data-w="Bold"]').click();
+  await expect(page.locator("#glyph-title")).toContainText("U+0041");
+  await expect(page.locator("#glyph-title")).toContainText("Sample Lines Bold");
+  await expect(page.locator("#preview rect.pick.on")).toHaveAttribute("data-w", "Bold");
+  await shot(page, "53-preview-pick.png");
+});

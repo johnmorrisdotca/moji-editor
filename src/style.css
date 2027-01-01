@@ -289,6 +289,9 @@ main {
 #canvas.pen {
   cursor: crosshair;
 }
+#canvas.edge {
+  cursor: col-resize;
+}
 #canvas.pan {
   cursor: grab;
 }
@@ -451,7 +454,8 @@ h2 {
   gap: 4px;
   align-items: center;
 }
-#right input[type="number"] {
+#right input[type="number"],
+#right input.space {
   width: 66px;
 }
 #right input:read-only {
@@ -1062,6 +1066,19 @@ dialog {
   stroke-dasharray: 4 3;
   fill: rgb(23 102 194 / 0.08);
 }
+#preview g g {
+  pointer-events: none;
+}
+#preview rect.pick {
+  fill: transparent;
+  cursor: pointer;
+}
+#preview rect.pick:hover {
+  fill: rgb(23 102 194 / 8%);
+}
+#preview rect.pick.on {
+  fill: rgb(23 102 194 / 16%);
+}
 #preview path {
   stroke: currentColor;
   fill: none;
@@ -1150,6 +1167,30 @@ dialog {
 }
 #canvas .vb text {
   fill: #9a3412;
+}
+#canvas circle.mark {
+  fill: none;
+  stroke: #c2410c;
+  stroke-width: 2;
+}
+#canvas text.mk {
+  fill: #9a3412;
+  font-weight: 600;
+}
+#canvas.filled > :not(.own, .ghost, .other, clipPath),
+#canvas.filled .cl,
+#canvas.filled.behind > .ghost,
+#canvas.filled.over > .other {
+  display: none;
+}
+#canvas.filled path.ink {
+  stroke: var(--ink);
+  stroke-opacity: 1;
+}
+#canvas.filled path.ink.filled {
+  fill: var(--ink);
+  fill-opacity: 1;
+  stroke: none;
 }
 
 #sheet {
