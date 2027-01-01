@@ -1,6 +1,6 @@
 # Changelog / 変更履歴
 
-## [Unreleased]
+## [0.3.0] - 2027-01-01
 
 - Click a letter in the preview text to edit it, in the weight of that row. The letter being edited is marked there.
 - プレビューの文章の文字をクリックすると、その行の太さでその文字を編集できます。編集中の文字には印が付きます。
